@@ -182,21 +182,23 @@ internal sealed class InspectorSessionTests
     [Test]
     public void HistoryShowsHowLongTheSystemsTookRecentlyAndNotSinceTheStart()
     {
+        using var session = CreateSession(out var update, new InspectorSessionOptions { PublishMetrics = false });
         var slow = new DeclaredSystem(_world, TimeSpan.FromMilliseconds(4));
         var group = new Group<float>("Slow", new ISystem<float>[] { slow });
-        using var session = new InspectorSession<float>(_world, new[] { group }, new InspectorSessionOptions { PublishMetrics = false });
+        using var other = new InspectorSession<float>(_world, new[] { group }, new InspectorSessionOptions { PublishMetrics = false });
 
         RunFrames(group, 3);
-        var busy = session.Refresh().History.Last();
-        var idle = session.Refresh().History.Last();
+        var busy = other.Refresh().History.Last();
+        var idle = other.Refresh().History.Last();
         RunFrames(group, 3);
-        var again = session.Refresh().History.Last();
+        var again = other.Refresh().History.Last();
 
         Assert.That(busy.SystemMeans[nameof(DeclaredSystem)], Is.GreaterThanOrEqualTo(3.5));
         Assert.That(busy.SystemMs, Is.GreaterThanOrEqualTo(3.5));
         Assert.That(idle.SystemMeans[nameof(DeclaredSystem)], Is.Zero, "nothing ran since the last refresh");
         Assert.That(idle.SystemMs, Is.Zero);
         Assert.That(again.SystemMeans[nameof(DeclaredSystem)], Is.GreaterThanOrEqualTo(3.5));
+        Assert.That(update, Is.Not.Null);
     }
 
     [Test]

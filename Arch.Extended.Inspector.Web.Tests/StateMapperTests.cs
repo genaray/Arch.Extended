@@ -108,27 +108,11 @@ internal sealed class StateMapperTests
         Assert.That(move.Writes, Is.EqualTo(new[] { nameof(Position) }));
         Assert.That(move.Reads, Is.EqualTo(new[] { nameof(Velocity) }));
         Assert.That(root.Children.Single(child => child.Name == nameof(LegacySystem)).Declared, Is.False);
-        Assert.That(root.Children.SelectMany(child => child.WaitsFor), Is.Empty, "a plain group has no plan");
 
         var timing = dto.Systems.Timings.Single(item => item.Name == nameof(MoveSystem) && item.Phase == "Update");
         Assert.That(timing.Count, Is.EqualTo(5));
         Assert.That(timing.MeanMs, Is.GreaterThan(0));
         Assert.That(dto.Systems.Insights.Single().Name, Is.EqualTo(nameof(MoveSystem)));
-    }
-
-    [Test]
-    public void MapsWhatTheSystemsOfAParallelGroupWaitFor()
-    {
-        var state = _game.RunFramesAndCapture();
-        var parallel = new ParallelGroup<float>("Parallel", new MoveSystem(_game.World), new MoveSystem(_game.World), new LegacySystem(_game.World));
-
-        var dto = StateMapper.Map(state with { Systems = state.Systems with { Roots = new[] { SystemTree.Describe(parallel) } } }, 1000);
-
-        var children = dto.Systems.Roots.Single().Children;
-        Assert.That(children[0].WaitsFor, Is.Empty);
-        Assert.That(children[1].WaitsFor, Is.EqualTo(new[] { new SystemWaitDto(0, "Conflict") }), "the index tells the first of two systems of the same type");
-        Assert.That(children[2].WaitsFor, Is.EqualTo(new[] { new SystemWaitDto(0, "Barrier"), new SystemWaitDto(1, "Barrier") }));
-        Assert.That(children.Select(child => child.BlocksParallelism), Is.EqualTo(new[] { false, false, true }));
     }
 
     [Test]

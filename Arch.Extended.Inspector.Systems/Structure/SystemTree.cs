@@ -10,8 +10,6 @@ namespace Arch.Extended.Inspector.Systems;
 ///     <see cref="Describe{T}"/> walks the group and its nested groups. Every system becomes a <see cref="SystemNode"/> with its <see cref="SystemKind"/>, and,
 ///     if it implements <see cref="IParallelSystem"/>, the components it declared as <see cref="SystemAccess"/>. The nodes are plain data: they do not reference the systems,
 ///     so the advisors and the dashboard can read them from any thread.
-///     The systems of a <see cref="ParallelGroup{T}"/> carry the plan of the group, which is the only source of what they wait for, see <see cref="SystemNode.WaitsFor"/>.
-///     Describing a parallel group that was not planned yet plans it, which has to happen while the group is not updated.
 /// </remarks>
 public static class SystemTree
 {
@@ -23,17 +21,15 @@ public static class SystemTree
     /// <returns>The <see cref="SystemNode"/> of the group.</returns>
     public static SystemNode Describe<T>(Group<T> root)
     {
-        return DescribeSystem(root, null, Array.Empty<ISystem<T>>());
+        return DescribeSystem(root, parentIsParallel: false);
     }
 
     /// <summary>
     ///     Describes a system and, if it is a group, its children recursively.
     /// </summary>
-    /// <param name="system">The system to describe.</param>
-    /// <param name="schedule">What the parallel group it sits in plans for it, <see langword="null"/> if its group does not plan.</param>
-    /// <param name="siblings">The systems of its group, in the order they run, to find the index of the systems it waits for.</param>
-    private static SystemNode DescribeSystem<T>(ISystem<T> system, SystemSchedule<T>? schedule, ISystem<T>[] siblings)
+    private static SystemNode DescribeSystem<T>(ISystem<T> system, bool parentIsParallel)
     {
+        var access = DescribeAccess(system);
         var children = system is Group<T> group
             ? DescribeChildren(group)
             : Array.Empty<SystemNode>();
@@ -43,29 +39,18 @@ public static class SystemTree
             system.GetType(),
             KindOf(system),
             system is not IToggleableSystem toggleable || toggleable.Enabled,
-            DescribeAccess(system),
-            schedule?.RunsAlone ?? false,
-            DescribeWaits(schedule, siblings),
+            access,
+            parentIsParallel && (access is null || access.IsExclusive),
             children);
     }
 
     /// <summary>
-    ///     Describes the systems of a group. The systems of a parallel group take what they wait for from the plan of the group.
+    ///     Describes the systems of a group. Children of a parallel group are marked if they would block it.
     /// </summary>
     private static SystemNode[] DescribeChildren<T>(Group<T> group)
     {
-        // Planning puts the systems in the order they run in, so the group is enumerated afterwards. The plan has one entry per system, disabled ones and nested groups included.
-        var schedule = (group as ParallelGroup<T>)?.GetSchedule();
-        var systems = group.ToArray();
-        return systems.Select((system, index) => DescribeSystem(system, schedule?[index], systems)).ToArray();
-    }
-
-    /// <summary>
-    ///     Turns the systems a system waits for into their indices among its siblings, which stay unambiguous when two systems share a name.
-    /// </summary>
-    private static SystemWait[] DescribeWaits<T>(SystemSchedule<T>? schedule, ISystem<T>[] siblings)
-    {
-        return schedule?.WaitsFor.Select(wait => new SystemWait(Array.IndexOf(siblings, wait.System), wait.Reason)).ToArray() ?? Array.Empty<SystemWait>();
+        var parentIsParallel = group is ParallelGroup<T>;
+        return group.Select(system => DescribeSystem(system, parentIsParallel)).ToArray();
     }
 
     /// <summary>
@@ -107,8 +92,7 @@ public static class SystemTree
 /// <param name="Kind">The <see cref="SystemKind"/>.</param>
 /// <param name="Enabled">If it takes part in the update.</param>
 /// <param name="Access">What it declared to touch, <c>null</c> if it can not say, which is the case for groups and systems without <c>IParallelSystem</c>.</param>
-/// <param name="RunsAlone">If it sits in a parallel group and runs alone, because it did not declare what it touches or is exclusive. Nothing runs next to it, it waits for everything before it and everything after it waits for it.</param>
-/// <param name="WaitsFor">The earlier systems of the same parallel group it waits for, empty in any other group, see <see cref="SystemWait"/>.</param>
+/// <param name="BlocksParallelism">If it sits in a parallel group but has to run alone, because it did not declare what it touches.</param>
 /// <param name="Children">The systems of a group, in the order they run.</param>
 public sealed record SystemNode(
     string Name,
@@ -116,8 +100,7 @@ public sealed record SystemNode(
     SystemKind Kind,
     bool Enabled,
     SystemAccess? Access,
-    bool RunsAlone,
-    IReadOnlyList<SystemWait> WaitsFor,
+    bool BlocksParallelism,
     IReadOnlyList<SystemNode> Children)
 {
     /// <summary>
@@ -139,14 +122,6 @@ public sealed record SystemNode(
 }
 
 /// <summary>
-///     The <see cref="SystemWait"/> record struct
-///     says that a system of a parallel group waits for an earlier one of the same group, as <see cref="ParallelGroup{T}.GetSchedule"/> plans it.
-/// </summary>
-/// <param name="Sibling">The index of the system it waits for among the <see cref="SystemNode.Children"/> of the group.</param>
-/// <param name="Reason">Why it waits for it.</param>
-public readonly record struct SystemWait(int Sibling, WaitReason Reason);
-
-/// <summary>
 ///     The <see cref="SystemKind"/> enum
 ///     tells what a <see cref="SystemNode"/> is.
 /// </summary>
@@ -163,7 +138,7 @@ public enum SystemKind
     Group = 1,
 
     /// <summary>
-    ///     A group which runs its systems as a dependency graph, so that systems which do not wait for each other run at the same time.
+    ///     A group which runs systems that do not conflict at the same time.
     /// </summary>
     ParallelGroup = 2,
 

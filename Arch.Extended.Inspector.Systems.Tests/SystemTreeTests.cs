@@ -67,7 +67,7 @@ internal sealed class SystemTreeTests
     }
 
     [Test]
-    public void OnlySystemsThatRunAloneAreMarkedInAParallelGroup()
+    public void OnlyExclusiveMembersOfAParallelGroupBlockParallelism()
     {
         var nested = new Group<float>("Nested", new DeclaredSystem(_world));
         var parallel = new ParallelGroup<float>("Parallel", new DeclaredSystem(_world), new UndeclaredSystem(_world), nested);
@@ -75,10 +75,10 @@ internal sealed class SystemTreeTests
 
         var tree = SystemTree.Describe(new Group<float>("Root", parallel, sequential));
 
-        var blocking = tree.Flatten().Where(node => node.RunsAlone).Select(node => node.Name).ToArray();
+        var blocking = tree.Flatten().Where(node => node.BlocksParallelism).Select(node => node.Name).ToArray();
 
         Assert.That(blocking, Is.EquivalentTo(new[] { nameof(UndeclaredSystem), "Nested" }));
-        Assert.That(tree.Children[1].Children.Single().RunsAlone, Is.False, "systems of a regular group run one after another anyway");
+        Assert.That(tree.Children[1].Children.Single().BlocksParallelism, Is.False, "systems of a regular group run one after another anyway");
     }
 
     [Test]
@@ -89,90 +89,5 @@ internal sealed class SystemTreeTests
         var tree = SystemTree.Describe(new Group<float>("Root", disabled, new OtherDeclaredSystem(_world)));
 
         Assert.That(tree.Children.Select(child => child.Enabled), Is.EqualTo(new[] { false, true }));
-    }
-
-    [Test]
-    public void TakesWhatASystemWaitsForFromTheParallelGroup()
-    {
-        var parallel = new ParallelGroup<float>("Parallel", new DeclaredSystem(_world), new OtherDeclaredSystem(_world), new DeclaredSystem(_world), new UndeclaredSystem(_world));
-
-        var children = SystemTree.Describe(parallel).Children;
-
-        Assert.That(children[0].WaitsFor, Is.Empty);
-        Assert.That(children[1].WaitsFor, Is.Empty, "touches something else, so it runs next to the first one");
-        Assert.That(children[2].WaitsFor, Is.EqualTo(new[] { new SystemWait(0, WaitReason.Conflict) }), "the sibling index tells the first of two systems of the same type");
-        Assert.That(children[3].WaitsFor, Is.EqualTo(new[]
-        {
-            new SystemWait(0, WaitReason.Barrier), new SystemWait(1, WaitReason.Barrier), new SystemWait(2, WaitReason.Barrier)
-        }));
-        Assert.That(children.Select(child => child.RunsAlone), Is.EqualTo(new[] { false, false, false, true }));
-    }
-
-    [Test]
-    public void ReportsOrderingsAndWaitsBehindABarrier()
-    {
-        var parallel = new ParallelGroup<float>("Parallel", new UndeclaredSystem(_world), new DeclaredSystem(_world), new OtherDeclaredSystem(_world));
-        parallel.Order<OtherDeclaredSystem>().After<DeclaredSystem>();
-
-        var children = SystemTree.Describe(parallel).Children;
-
-        Assert.That(children[1].WaitsFor, Is.EqualTo(new[] { new SystemWait(0, WaitReason.Barrier) }));
-        Assert.That(children[2].WaitsFor, Is.EqualTo(new[] { new SystemWait(0, WaitReason.Barrier), new SystemWait(1, WaitReason.Order) }));
-    }
-
-    [Test]
-    public void IndexesTheChildrenInTheOrderTheyRunIn()
-    {
-        var parallel = new ParallelGroup<float>("Parallel", new OtherDeclaredSystem(_world), new DeclaredSystem(_world));
-        parallel.Order<OtherDeclaredSystem>().After<DeclaredSystem>();
-
-        var children = SystemTree.Describe(parallel).Children;
-
-        Assert.That(children.Select(child => child.Name), Is.EqualTo(new[] { nameof(DeclaredSystem), nameof(OtherDeclaredSystem) }), "the plan is made before the children are listed");
-        Assert.That(children[1].WaitsFor, Is.EqualTo(new[] { new SystemWait(0, WaitReason.Order) }));
-    }
-
-    [Test]
-    public void DisabledSystemsAndNestedGroupsKeepTheirPlaceInThePlan()
-    {
-        var nested = new Group<float>("Nested", new DeclaredSystem(_world));
-        var parallel = new ParallelGroup<float>(
-            "Parallel",
-            new DeclaredSystem(_world) { Enabled = false },
-            nested,
-            new OtherDeclaredSystem(_world),
-            new DeclaredSystem(_world));
-
-        var children = SystemTree.Describe(parallel).Children;
-
-        Assert.That(children.Select(child => child.Enabled), Is.EqualTo(new[] { false, true, true, true }));
-        Assert.That(children[1].RunsAlone, Is.True, "a group does not say what it touches");
-        Assert.That(children[1].WaitsFor, Is.EqualTo(new[] { new SystemWait(0, WaitReason.Barrier) }));
-        Assert.That(children[2].WaitsFor, Is.EqualTo(new[] { new SystemWait(1, WaitReason.Barrier) }));
-        Assert.That(children[3].WaitsFor, Is.EqualTo(new[] { new SystemWait(1, WaitReason.Barrier) }), "the disabled system conflicts, but is behind the barrier");
-        Assert.That(children[1].Children.Single().WaitsFor, Is.Empty, "the systems of a plain group have no plan");
-    }
-
-    [Test]
-    public void GivesNoPlanToTheSystemsOfPlainGroups()
-    {
-        var root = new Group<float>("Root", new DeclaredSystem(_world), new DeclaredSystem(_world));
-
-        var tree = SystemTree.Describe(root);
-
-        Assert.That(tree.Flatten().SelectMany(node => node.WaitsFor), Is.Empty);
-    }
-
-    [Test]
-    public void DescribesAParallelGroupInsideAParallelGroup()
-    {
-        var inner = new ParallelGroup<float>("Inner", new DeclaredSystem(_world), new DeclaredSystem(_world));
-        var outer = new ParallelGroup<float>("Outer", new OtherDeclaredSystem(_world), inner);
-
-        var tree = SystemTree.Describe(outer);
-
-        Assert.That(tree.Children[1].RunsAlone, Is.True);
-        Assert.That(tree.Children[1].WaitsFor, Is.EqualTo(new[] { new SystemWait(0, WaitReason.Barrier) }));
-        Assert.That(tree.Children[1].Children[1].WaitsFor, Is.EqualTo(new[] { new SystemWait(0, WaitReason.Conflict) }), "indexes are among the children of the own group");
     }
 }

@@ -31,12 +31,12 @@ internal sealed class CacheTopologyTests
 }
 
 [TestFixture]
-internal sealed class QueryMemoryEstimatorTests
+internal sealed class WorkingSetEstimatorTests
 {
     private static readonly ComponentInfo Position = Component(typeof(Position), 8);
     private static readonly ComponentInfo Velocity = Component(typeof(Velocity), 8);
 
-    private readonly QueryMemoryEstimator _estimator = new(new CacheTopology(32_768, 1_048_576, 33_554_432));
+    private readonly WorkingSetEstimator _estimator = new(new CacheTopology(32_768, 1_048_576, 33_554_432));
 
     [Test]
     public void CountsOnlyTheAccessedComponents()

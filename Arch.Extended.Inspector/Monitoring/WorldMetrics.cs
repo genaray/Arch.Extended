@@ -5,12 +5,14 @@ namespace Arch.Extended.Inspector.Monitoring;
 
 /// <summary>
 ///     The <see cref="WorldMetrics"/> class
-///     publishes the state of a world through <see cref="System.Diagnostics.Metrics"/>, so it can be collected by OpenTelemetry, Prometheus, dotnet-counters and Grafana.
+///     publishes the state of a world through <c>System.Diagnostics.Metrics</c>, so it can be collected by OpenTelemetry, Prometheus, dotnet-counters and Grafana.
 /// </summary>
 /// <remarks>
 ///     The instruments only read the last <see cref="WorldReport"/> of the <see cref="WorldMonitor"/>.
 ///     They never touch the world, therefore a collection can happen on any thread at any time.
 ///     All series carry the <c>arch.world.id</c> tag.
+///     How it fits together: the constructor creates the instruments of one <see cref="Meter"/>, in groups: the world as a whole, the findings, the biggest archetypes and the biggest components.
+///     Every instrument is a callback that reads the latest <see cref="WorldReport"/> of the monitor when a collector asks, and reports nothing as long as there is none.
 /// </remarks>
 public sealed class WorldMetrics : IDisposable
 {
@@ -154,39 +156,63 @@ public sealed class WorldMetrics : IDisposable
     }
 
     /// <summary>
-    ///     Creates a gauge with one value per archetype for the <see cref="WorldMetricsOptions.MaxArchetypeSeries"/> largest ones.
+    ///     Creates a gauge with one value per archetype for the <see cref="WorldMetricsOptions.MaxArchetypeSeries"/> largest ones,
+    ///     which bounds the amount of series a world with thousands of archetypes creates.
     /// </summary>
     private void ObserveArchetypes(string name, string unit, string description, Func<ArchetypeSnapshot, long> read)
     {
-        _meter.CreateObservableGauge(name, WhenReported(report => ObserveTopArchetypes(report.Snapshot, read)), unit, description);
+        _meter.CreateObservableGauge(
+            name,
+            WhenReported(report => report.Snapshot.Archetypes
+                .OrderByDescending(archetype => archetype.AllocatedBytes)
+                .Take(_options.MaxArchetypeSeries)
+                .Select(archetype => new Measurement<long>(read(archetype), _worldTag, new KeyValuePair<string, object?>("archetype", archetype.Label)))),
+            unit,
+            description);
     }
 
     /// <summary>
-    ///     Measures the archetypes that allocate the most, which bounds the amount of series a world with thousands of archetypes creates.
-    /// </summary>
-    private IEnumerable<Measurement<long>> ObserveTopArchetypes(WorldSnapshot snapshot, Func<ArchetypeSnapshot, long> read)
-    {
-        return snapshot.Archetypes
-            .OrderByDescending(archetype => archetype.AllocatedBytes)
-            .Take(_options.MaxArchetypeSeries)
-            .Select(archetype => new Measurement<long>(read(archetype), _worldTag, new KeyValuePair<string, object?>("archetype", archetype.Label)));
-    }
-
-    /// <summary>
-    ///     Creates a gauge with one value per component type for the <see cref="WorldMetricsOptions.MaxComponentSeries"/> most used ones.
+    ///     Creates a gauge with one value per component type for the <see cref="WorldMetricsOptions.MaxComponentSeries"/> most used ones,
+    ///     which are the first of the snapshot because it orders them by use.
     /// </summary>
     private void ObserveComponents(string name, string unit, string description, Func<ComponentUsage, long> read)
     {
-        _meter.CreateObservableGauge(name, WhenReported(report => ObserveTopComponents(report.Snapshot, read)), unit, description);
+        _meter.CreateObservableGauge(
+            name,
+            WhenReported(report => report.Snapshot.Components
+                .Take(_options.MaxComponentSeries)
+                .Select(usage => new Measurement<long>(read(usage), _worldTag, new KeyValuePair<string, object?>("component", usage.Component.Name)))),
+            unit,
+            description);
     }
+}
+
+/// <summary>
+///     The <see cref="WorldMetricsOptions"/> class
+///     configures which <see cref="WorldMetrics"/> are published.
+/// </summary>
+public sealed class WorldMetricsOptions
+{
+    /// <summary>
+    ///     How many archetypes are published as their own series, ordered by allocated memory. Zero disables them.
+    ///     Every archetype is a label value, so keep this low to protect the metrics backend from high cardinality.
+    /// </summary>
+    public int MaxArchetypeSeries { get; set; } = 16;
 
     /// <summary>
-    ///     Measures the first components of the snapshot, which orders them by use.
+    ///     How many component types are published as their own series, ordered by allocated memory. Zero disables them.
     /// </summary>
-    private IEnumerable<Measurement<long>> ObserveTopComponents(WorldSnapshot snapshot, Func<ComponentUsage, long> read)
-    {
-        return snapshot.Components
-            .Take(_options.MaxComponentSeries)
-            .Select(usage => new Measurement<long>(read(usage), _worldTag, new KeyValuePair<string, object?>("component", usage.Component.Name)));
-    }
+    public int MaxComponentSeries { get; set; } = 16;
+}
+
+/// <summary>
+///     The <see cref="InspectorMeter"/> class
+///     names the <see cref="Meter"/> all instruments of the inspector belong to.
+/// </summary>
+public static class InspectorMeter
+{
+    /// <summary>
+    ///     The name to subscribe to, for example in OpenTelemetry <c>AddMeter</c>.
+    /// </summary>
+    public const string Name = "Arch.Extended.Inspector";
 }

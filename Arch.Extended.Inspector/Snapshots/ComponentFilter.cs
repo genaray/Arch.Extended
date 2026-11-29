@@ -72,20 +72,16 @@ public sealed class ComponentFilter
     {
         if (Exclusive.Count > 0)
         {
-            return MatchesExclusive(archetype);
+            // Exclusive archetypes have exactly the given components, so counting them is enough after checking that each is there.
+            return archetype.Components.Count == Exclusive.Count && HasAll(archetype, Exclusive);
         }
 
         return HasAll(archetype, All) && HasAnyIfRequired(archetype, Any) && HasNone(archetype, None);
     }
 
     /// <summary>
-    ///     Exclusive archetypes have exactly the given components, so counting them is enough after checking that each is there.
+    ///     Checks that the archetype has every one of the types.
     /// </summary>
-    private bool MatchesExclusive(ArchetypeSnapshot archetype)
-    {
-        return archetype.Components.Count == Exclusive.Count && HasAll(archetype, Exclusive);
-    }
-
     private static bool HasAll(ArchetypeSnapshot archetype, IReadOnlyCollection<Type> types)
     {
         foreach (var type in types)
@@ -120,6 +116,9 @@ public sealed class ComponentFilter
         return false;
     }
 
+    /// <summary>
+    ///     Checks that the archetype has none of the types.
+    /// </summary>
     private static bool HasNone(ArchetypeSnapshot archetype, IReadOnlyCollection<Type> types)
     {
         foreach (var type in types)

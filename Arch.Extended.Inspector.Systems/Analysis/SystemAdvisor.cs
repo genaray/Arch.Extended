@@ -165,7 +165,7 @@ public sealed class ExclusiveSystemRule : ISystemRule
     /// <inheritdoc />
     public IEnumerable<Finding> Evaluate(SystemAdvisorContext context)
     {
-        foreach (var node in context.Root.Flatten().Where(node => node.RunsAlone))
+        foreach (var node in context.Root.Flatten().Where(node => node.BlocksParallelism))
         {
             yield return new Finding(
                 Id,

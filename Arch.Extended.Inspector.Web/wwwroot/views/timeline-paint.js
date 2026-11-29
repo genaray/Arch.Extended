@@ -1,12 +1,12 @@
-/** Draws the timeline on a canvas. Knows nothing of the pointer or the page around it, that is the job of timeline-interaction.js. */
+/** Draws the timeline on a canvas. Knows nothing of the pointer or the page around it, that is the job of timeline-canvas.js. */
 
-import { clipEnd, clipMiddle, percent } from '../lib/format.js';
-import { LANE_PADDING, ROW_HEIGHT, lanesHeight, systemOf } from '../lib/timeline-lanes.js';
-import { timeTicks, toX } from '../lib/timeline-zoom.js';
-import { prepareCanvas, vizColor } from '../lib/theme.js';
+import { prepareCanvas } from '../lib/canvas.js';
+import { clipEnd, percent } from '../lib/format.js';
+import { vizColor } from '../lib/palette.js';
+import { ROW_HEIGHT, LANE_PADDING, clipMiddle, lanesHeight, systemOf, timeTicks, toX } from '../lib/timeline-model.js';
 
 /** The width of the column with the names of the threads, in pixels. */
-const LABEL_WIDTH = 228;
+export const LABEL_WIDTH = 228;
 /** The height of the time axis above the lanes, in pixels. */
 export const AXIS_HEIGHT = 30;
 
@@ -36,7 +36,7 @@ export function plotOf(width) {
  * @param {object[]} lanes The lanes.
  * @returns {number} The height in pixels, with room for a message if there are no lanes.
  */
-function timelineHeight(lanes) {
+export function timelineHeight(lanes) {
   return lanes.length === 0 ? AXIS_HEIGHT + EMPTY_HEIGHT : AXIS_HEIGHT + lanesHeight(lanes);
 }
 

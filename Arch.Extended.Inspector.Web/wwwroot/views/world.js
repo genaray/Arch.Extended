@@ -1,16 +1,14 @@
-/**
- * The world: how the memory is spent, one part at a time as chosen by the tabs: a treemap, tables of archetypes and components, the archetype graph
- * and the chunks. A component of the table can be opened to see how its bytes lie in memory. The graph and the chunks are in world-graph.js.
- */
+/** The world: how the memory is spent, shown as a treemap, tables of archetypes and components, the archetype graph and the chunks. */
 
 import { h, svg } from '../lib/dom.js';
-import { treemap } from '../lib/chart-math.js';
-import { CACHE_LINE_BYTES, cacheLineMarks, describeLayout, fieldRows, layoutParts, rulerTicks } from '../lib/component-layout.js';
+import { treemap } from '../lib/charts.js';
 import { bytes, clipEnd, number, percent, plural } from '../lib/format.js';
+import { toggleMember } from '../lib/model.js';
+import { vizVar } from '../lib/palette.js';
+import { dataTable, emptyState, meterCell, note, section, segmented, tabs } from '../lib/ui.js';
+import { componentLayout } from './component-layout.js';
 import { icon } from '../lib/icons.js';
-import { dataTable, meterCell } from '../lib/table.js';
-import { vizVar } from '../lib/theme.js';
-import { emptyState, note, section, segmented, tabs, toggleMember } from '../lib/components.js';
+import { CACHE_LINE_BYTES } from '../lib/layout.js';
 import { chunkBody, graphBody } from './world-graph.js';
 
 const MAP_WIDTH = 1000;
@@ -18,9 +16,6 @@ const MAP_HEIGHT = 320;
 const MIN_LABELED_WIDTH = 70;
 const MIN_LABELED_HEIGHT = 24;
 const CHARACTER_WIDTH = 7.5;
-
-/** A part wider than this share of the bar has room for its name. */
-const LABEL_SHARE = 0.12;
 
 /** An archetype that uses less of its memory than this is shown as a warning, as the advisor reports it as sparse. */
 const SPARSE_FILL_RATIO = 0.25;
@@ -56,6 +51,24 @@ const COMPONENT_COLUMNS = [
   { key: 'allocated', title: 'Allocated', numeric: true, value: row => row.allocatedBytes, render: row => bytes(row.allocatedBytes) },
   { key: 'notes', title: 'Notes', render: componentNotes }
 ];
+
+/**
+ * Renders the view, one part at a time as chosen by the tabs.
+ *
+ * @param {object} state The state of the server.
+ * @param {object} ctx The context of the dashboard: the choices of the user (ui), the data of the poller (store) and the ways to change them.
+ * @returns {HTMLElement} The content of the view.
+ */
+export function render(state, ctx) {
+  const { world } = state;
+  const { ui } = ctx;
+  const tab = WORLD_TABS.find(candidate => candidate.value === ui.worldTab) ?? WORLD_TABS[0];
+  const actions = tabs({ label: 'World', options: WORLD_TABS.map(({ value, label }) => ({ value, label })), value: tab.value, onChange: value => ctx.set(() => { ui.worldTab = value; }) });
+
+  return section(
+    { title: tab.title, hint: tab.hint(world, ui), actions, flush: tab.flush },
+    tab.body(world, ctx));
+}
 
 /** The parts of the world page. Each says what it is, what to know before reading it, and how to build it. */
 const WORLD_TABS = [
@@ -116,26 +129,6 @@ const WORLD_TABS = [
     })
   }
 ];
-
-/**
- * Renders the view, one part at a time as chosen by the tabs.
- *
- * @param {object} state The state of the server.
- * @param {object} ctx The context of the dashboard: the choices of the user (ui), the data of the poller (store) and the ways to change them.
- * @returns {HTMLElement} The content of the view.
- */
-export function render(state, ctx) {
-  const { world } = state;
-  const { ui } = ctx;
-  const tab = WORLD_TABS.find(candidate => candidate.value === ui.worldTab) ?? WORLD_TABS[0];
-  const actions = tabs({ label: 'World', options: WORLD_TABS.map(({ value, label }) => ({ value, label })), value: tab.value, onChange: value => ctx.set(() => { ui.worldTab = value; }) });
-
-  return section(
-    { title: tab.title, hint: tab.hint(world, ui), actions, flush: tab.flush },
-    tab.body(world, ctx));
-}
-
-// ---- Memory -----------------------------------------------------------------------------------
 
 /**
  * The treemap of the memory, by component or by archetype. The area of a box is the memory allocated for it.
@@ -199,8 +192,6 @@ function fit(text, width) {
   return clipEnd(text, Math.max(3, Math.floor(width / CHARACTER_WIDTH)));
 }
 
-// ---- Components -------------------------------------------------------------------------------
-
 /** The name of a component, which opens to show its layout in memory. */
 function componentName(row, ctx) {
   const open = ctx.ui.expandedComponents.has(row.fullName);
@@ -220,88 +211,4 @@ function componentNotes(row) {
     row.containsReferences ? note('warn', 'warning', 'Managed references', 'The garbage collector has to scan this component') : null,
     row.reorderSavings > 0 ? note('warn', 'warning', `${row.reorderSavings} B padding`, 'Declaring the fields from the largest to the smallest removes it') : null,
     row.byteSize > CACHE_LINE_BYTES ? note('muted', null, 'Larger than a cache line') : null);
-}
-
-
-/**
- * The detail of a row of the component table.
- *
- * @param {object} component The component as the server describes it.
- * @returns {HTMLElement} The picture, the field table and the notes.
- */
-export function componentLayout(component) {
-  const { layout } = component;
-  if (layout === null) {
-    return h('p', { class: 'faint layout-none' }, 'The layout of this type can not be found out.');
-  }
-
-  return h('div', { class: 'layout' },
-    h('div', { class: 'layout-map' },
-      layoutBar(layout),
-      layoutRuler(layout.size)),
-    h('div', { class: 'layout-columns' },
-      layoutTable(layout),
-      h('div', { class: 'layout-notes' },
-        h('ul', {}, describeLayout(layout).map(statement =>
-          h('li', { 'data-tone': statement.tone }, icon(statement.tone === 'warn' ? 'warning' : statement.tone === 'ok' ? 'check' : 'info'), statement.text))),
-        component.reorderSavings > 0
-          ? h('p', { class: 'layout-tip' }, `Declaring the fields from the largest to the smallest would save ${component.reorderSavings} B per entity.`)
-          : null)));
-}
-
-/** The bytes as one bar: a part for every field, hatched parts for the bytes nobody uses, and a line where a cache line ends. */
-function layoutBar(layout) {
-  const parts = layoutParts(layout);
-
-  return h('div', { class: 'layout-bar', role: 'img', 'aria-label': `The ${layout.size} bytes of the component: ${parts.map(partText).join(', ')}` },
-    parts.map(part => h('span', {
-      class: 'layout-part',
-      'data-kind': part.kind,
-      'data-reference': part.isReference ? 'true' : null,
-      style: { flexGrow: part.size, ...(part.kind === 'field' ? { backgroundColor: vizVar(part.name) } : {}) },
-      title: partText(part)
-    }, part.size / layout.size > LABEL_SHARE && part.kind === 'field' ? part.name : null)),
-    cacheLineMarks(layout.size).map(offset => h('span', { class: 'layout-line', style: { left: `${(offset / layout.size) * 100}%` }, title: `Cache line ends at byte ${offset}` })));
-}
-
-
-/**
- * Says what a part of the bar is, for its tooltip and for screen readers.
- *
- * @param {object} part A part, see layoutParts.
- * @returns {string} The text.
- */
-function partText(part) {
-  return part.kind === 'gap'
-    ? `${part.size} unused ${part.size === 1 ? 'byte' : 'bytes'} at ${part.offset}`
-    : `${part.name}: ${part.size} ${part.size === 1 ? 'byte' : 'bytes'} at ${part.offset}${part.isReference ? ', a reference' : ''}`;
-}
-
-/**
- * The offsets below the bar.
- *
- * @param {number} size The size of the component in bytes.
- * @returns {HTMLElement} The ruler.
- */
-function layoutRuler(size) {
-  return h('div', { class: 'layout-ruler', 'aria-hidden': 'true' },
-    rulerTicks(size).map(offset => h('span', { style: { left: `${(offset / size) * 100}%` } }, offset)));
-}
-
-/**
- * The fields with offset and size, the fields of nested structs below their struct.
- *
- * @param {object} layout The layout as the server describes it.
- * @returns {HTMLElement} The table.
- */
-function layoutTable(layout) {
-  const rows = fieldRows(layout);
-
-  return h('table', { class: 'data-table layout-table', 'aria-label': 'Fields' },
-    h('thead', {}, h('tr', {}, ['Offset', 'Size', 'Field', 'Type'].map((title, index) => h('th', { class: index < 2 ? 'num' : null }, title)))),
-    h('tbody', {}, rows.map(row => h('tr', {},
-      h('td', { class: 'num mono' }, row.offset),
-      h('td', { class: 'num mono' }, row.size),
-      h('td', {}, h('span', { style: { paddingLeft: `${row.depth * 1.25}rem` } }, row.name, row.isReference ? h('span', { class: 'kind' }, 'reference') : null)),
-      h('td', { class: 'faint mono' }, row.type)))));
 }

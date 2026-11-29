@@ -1,8 +1,6 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Arch.Extended.Inspector.Systems;
-using Arch.System;
 using NUnit.Framework;
 
 namespace Arch.Extended.Inspector.Web.Tests;
@@ -64,23 +62,6 @@ internal sealed class InspectorServerTests
     }
 
     [Test]
-    public async Task ServesWhatTheSystemsOfAParallelGroupWaitFor()
-    {
-        var state = _game.RunFramesAndCapture();
-        var parallel = new ParallelGroup<float>("Parallel", new MoveSystem(_game.World), new MoveSystem(_game.World));
-        _source.Latest = state with { Systems = state.Systems with { Roots = new[] { SystemTree.Describe(parallel) } } };
-
-        using var document = JsonDocument.Parse(await _client.GetStringAsync("/api/state"));
-
-        var children = document.RootElement.GetProperty("systems").GetProperty("roots")[0].GetProperty("children");
-        Assert.That(children[0].GetProperty("waitsFor").GetArrayLength(), Is.Zero);
-        var wait = children[1].GetProperty("waitsFor").EnumerateArray().Single();
-        Assert.That(wait.GetProperty("system").GetInt32(), Is.Zero);
-        Assert.That(wait.GetProperty("reason").GetString(), Is.EqualTo("Conflict"));
-        Assert.That(children[1].GetProperty("blocksParallelism").GetBoolean(), Is.False);
-    }
-
-    [Test]
     public async Task ServesTheNewestStateOnceItChanges()
     {
         _source.Latest = _game.RunFramesAndCapture();
@@ -94,73 +75,6 @@ internal sealed class InspectorServerTests
         Assert.That(again, Is.EqualTo(first));
         Assert.That(changed, Is.Not.EqualTo(first));
         Assert.That(JsonDocument.Parse(changed).RootElement.GetProperty("world").GetProperty("entities").GetInt32(), Is.EqualTo(302));
-    }
-
-    [Test]
-    public async Task SendsAnETagWithTheState()
-    {
-        _source.Latest = _game.RunFramesAndCapture();
-
-        var response = await _client.GetAsync("/api/state");
-
-        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
-        Assert.That(response.Headers.ETag, Is.Not.Null);
-        Assert.That(response.Headers.CacheControl?.NoCache, Is.True, "no-cache lets the browser keep a copy and ask with the ETag, no-store would not");
-        Assert.That(response.Headers.CacheControl?.NoStore, Is.False);
-    }
-
-    [Test]
-    public async Task AnswersNotModifiedWithoutBodyIfTheClientHasTheState()
-    {
-        _source.Latest = _game.RunFramesAndCapture();
-        var first = await _client.GetAsync("/api/state");
-
-        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/state");
-        request.Headers.IfNoneMatch.Add(first.Headers.ETag!);
-        var second = await _client.SendAsync(request);
-
-        Assert.That(second.StatusCode, Is.EqualTo(HttpStatusCode.NotModified));
-        Assert.That(await second.Content.ReadAsStringAsync(), Is.Empty);
-        Assert.That(second.Headers.ETag, Is.EqualTo(first.Headers.ETag));
-        Assert.That(second.Headers.CacheControl?.NoCache, Is.True);
-    }
-
-    [Test]
-    public async Task AnswersTheNewStateWithAnotherETagOnceItChanged()
-    {
-        _source.Latest = _game.RunFramesAndCapture();
-        var first = await _client.GetAsync("/api/state");
-
-        _game.World.Create(new Position());
-        _source.Latest = _game.Session.Refresh();
-        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/state");
-        request.Headers.IfNoneMatch.Add(first.Headers.ETag!);
-        var changed = await _client.SendAsync(request);
-
-        Assert.That(changed.StatusCode, Is.EqualTo(HttpStatusCode.OK));
-        Assert.That(changed.Headers.ETag, Is.Not.EqualTo(first.Headers.ETag));
-        Assert.That(await changed.Content.ReadAsStringAsync(), Is.Not.Empty);
-    }
-
-    [Test]
-    public async Task AnswersTheFullStateToARequestWithoutETag()
-    {
-        _source.Latest = _game.RunFramesAndCapture();
-        var first = await _client.GetAsync("/api/state");
-
-        var second = await _client.GetAsync("/api/state");
-
-        Assert.That(second.StatusCode, Is.EqualTo(HttpStatusCode.OK));
-        Assert.That(second.Headers.ETag, Is.EqualTo(first.Headers.ETag), "the state did not change, so the ETag did not either");
-        Assert.That(await second.Content.ReadAsStringAsync(), Is.Not.Empty);
-    }
-
-    [Test]
-    public async Task SendsNoETagBeforeTheFirstState()
-    {
-        var response = await _client.GetAsync("/api/state");
-
-        Assert.That(response.Headers.ETag, Is.Null);
     }
 
     [Test]
@@ -316,8 +230,8 @@ internal sealed class InspectorServerTests
         Assert.That(seen, Is.SupersetOf(new[]
         {
             "/app.js", "/store.js", "/shell.js", "/views/overview.js", "/views/world.js", "/views/systems.js", "/views/timeline.js",
-            "/views/findings.js", "/views/metrics.js", "/views/entities.js", "/lib/dom.js", "/lib/charts.js", "/lib/components.js", "/lib/icons.js",
-            "/lib/entity-queries.js", "/lib/chart-math.js", "/lib/command-palette.js", "/lib/health.js", "/lib/theme.js"
+            "/views/findings.js", "/views/metrics.js", "/views/entities.js", "/lib/dom.js", "/lib/charts.js", "/lib/ui.js", "/lib/icons.js",
+            "/lib/entities.js", "/lib/timeseries.js", "/lib/palette-dialog.js", "/lib/commands.js"
         }));
     }
 

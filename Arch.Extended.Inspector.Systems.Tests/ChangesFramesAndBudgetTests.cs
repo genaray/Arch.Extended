@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Diagnostics;
 using Arch.Core;
 using Arch.Extended.Inspector.Analysis;
 using Arch.Extended.Inspector.Monitoring;
@@ -33,7 +32,7 @@ public sealed class SpawningSystem : BaseSystem<World, float>
 }
 
 /// <summary>
-///     Records the creation of entities in its command buffer, which a parallel group applies right before the next system that runs alone and when the phase ends.
+///     Records the creation of entities in its command buffer, which a parallel group applies after the stage.
 /// </summary>
 public sealed class RecordingSystem : BaseSystem<World, float>
 {
@@ -115,7 +114,7 @@ internal sealed class StructuralChangesTests
     }
 
     [Test]
-    public void CountsTheEntitiesWhoseCommandsAParallelGroupAppliesWhenThePhaseEnds()
+    public void CountsTheEntitiesWhoseCommandsAParallelGroupAppliesAfterTheStage()
     {
         using var scheduler = new JobScheduler(2, new FixedIdleSpinPolicy(TimeSpan.FromMilliseconds(1)));
         var group = new ParallelGroup<float>(
@@ -127,25 +126,8 @@ internal sealed class StructuralChangesTests
 
         Run(group, 4);
 
-        Assert.That(UpdateOf(profiler, nameof(RecordingSystem)).Runs.ChangesTotal, Is.EqualTo(28), "they were made when the phase was over, not while the system ran");
+        Assert.That(UpdateOf(profiler, nameof(RecordingSystem)).Runs.ChangesTotal, Is.EqualTo(28), "they were made when the stage was over, not while the system ran");
         Assert.That(UpdateOf(profiler, nameof(OtherDeclaredSystem)).Runs.ChangesTotal, Is.Zero);
-    }
-
-    [Test]
-    public void CountsTheEntitiesWhoseCommandsAreAppliedBeforeASystemThatRunsAlone()
-    {
-        using var scheduler = new JobScheduler(2, new FixedIdleSpinPolicy(TimeSpan.FromMilliseconds(1)));
-        var group = new ParallelGroup<float>(
-            "Parallel",
-            new JobSchedulerExecutor(scheduler),
-            new ISystem<float>[] { new RecordingSystem(_world, 7), new SpawningSystem(_world, 5) });
-        var profiler = Profiler();
-        profiler.Attach(group);
-
-        Run(group, 4);
-
-        Assert.That(UpdateOf(profiler, nameof(RecordingSystem)).Runs.ChangesTotal, Is.EqualTo(28), "applied right before the system that runs alone");
-        Assert.That(UpdateOf(profiler, nameof(SpawningSystem)).Runs.ChangesTotal, Is.EqualTo(20), "it is not blamed for the commands applied before it started");
     }
 
     [Test]
@@ -270,13 +252,11 @@ internal sealed class FrameTests
         root.Initialize();
         profiler.EndFrame(TimeSpan.Zero);
 
-        var clock = Stopwatch.StartNew();
         RunUpdate(root);
-        var elapsed = clock.Elapsed;
         var frame = profiler.EndFrame(TimeSpan.Zero);
 
         Assert.That(profiler.FrameSystems, Is.EqualTo(new[] { nameof(DeclaredSystem) }));
-        Assert.That(frame.Work, Is.LessThanOrEqualTo(elapsed), "the system ran once, its time can not be more than the time the whole update took");
+        Assert.That(frame.Work, Is.LessThan(TimeSpan.FromMilliseconds(9)), "5 ms, not 5 ms three times");
     }
 
     [Test]

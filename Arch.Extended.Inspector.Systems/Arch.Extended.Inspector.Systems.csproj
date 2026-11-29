@@ -13,8 +13,8 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <!-- netstandard2.1 lacks IsExternalInit, which records and init need: every assembly carries its own internal copy of the polyfill, so the core's file is linked in. -->
         <Compile Include="..\Arch.Extended.Inspector\Internal\IsExternalInit.cs" Link="Internal\IsExternalInit.cs" />
+        <Compile Include="..\Arch.Extended.Inspector\Internal\ByteFormatter.cs" Link="Internal\ByteFormatter.cs" />
     </ItemGroup>
 
     <ItemGroup>

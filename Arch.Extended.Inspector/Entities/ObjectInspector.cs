@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Reflection;
 using System.Text;
+using Arch.Extended.Inspector.Layout;
 
 namespace Arch.Extended.Inspector.Entities;
 
@@ -14,6 +15,8 @@ namespace Arch.Extended.Inspector.Entities;
 ///     Structs are opened up to a limit, because that is what components are made of. References to other objects, for example a texture, are named but never looked into:
 ///     reading an engine object by reflection is slow, can have side effects and has no end. The inspector is meant for debugging, it is not cheap and must not run every frame for every entity.
 ///     It relies on reflection and does not work with trimming or AOT.
+///     How it fits together: <see cref="Inspect(string, object?)"/> looks at the runtime type of a value and picks the matching <see cref="ValueKind"/>. Structs and collections call it again for
+///     their fields or items, one level deeper, until <see cref="MaxDepth"/> or <see cref="MaxItems"/> stop it. The result is a tree of <see cref="InspectedValue"/>s.
 /// </remarks>
 public static class ObjectInspector
 {
@@ -52,32 +55,6 @@ public static class ObjectInspector
     public static InspectedValue Inspect(string name, object? value)
     {
         return Inspect(name, value, 0);
-    }
-
-    /// <summary>
-    ///     Writes a type the way it is written in code, <c>List&lt;int&gt;</c> and not <c>List`1</c>.
-    /// </summary>
-    /// <param name="type">The <see cref="Type"/>.</param>
-    /// <returns>The name.</returns>
-    public static string FriendlyName(Type type)
-    {
-        if (Keywords.TryGetValue(type, out var keyword))
-        {
-            return keyword;
-        }
-
-        if (type.IsArray)
-        {
-            return $"{FriendlyName(type.GetElementType()!)}[]";
-        }
-
-        if (!type.IsGenericType)
-        {
-            return type.Name;
-        }
-
-        var name = type.Name.Substring(0, type.Name.IndexOf('`'));
-        return $"{name}<{string.Join(", ", type.GetGenericArguments().Select(FriendlyName))}>";
     }
 
     /// <summary>
@@ -214,4 +191,95 @@ public static class ObjectInspector
             _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty
         };
     }
+
+    /// <summary>
+    ///     Writes a type the way it is written in code, <c>List&lt;int&gt;</c> and not <c>List`1</c>.
+    /// </summary>
+    /// <param name="type">The <see cref="Type"/>.</param>
+    /// <returns>The name.</returns>
+    public static string FriendlyName(Type type)
+    {
+        if (Keywords.TryGetValue(type, out var keyword))
+        {
+            return keyword;
+        }
+
+        if (type.IsArray)
+        {
+            return $"{FriendlyName(type.GetElementType()!)}[]";
+        }
+
+        if (!type.IsGenericType)
+        {
+            return type.Name;
+        }
+
+        var name = type.Name.Substring(0, type.Name.IndexOf('`'));
+        return $"{name}<{string.Join(", ", type.GetGenericArguments().Select(FriendlyName))}>";
+    }
 }
+
+/// <summary>
+///     The <see cref="ValueKind"/> enum
+///     tells what an <see cref="InspectedValue"/> is, so a viewer can show it the right way.
+/// </summary>
+public enum ValueKind
+{
+    /// <summary>
+    ///     A reference that points nowhere.
+    /// </summary>
+    Null = 0,
+
+    /// <summary>
+    ///     A <see cref="bool"/>.
+    /// </summary>
+    Boolean = 1,
+
+    /// <summary>
+    ///     An integer or floating point number.
+    /// </summary>
+    Number = 2,
+
+    /// <summary>
+    ///     A string, a character or another value that is written as text, such as a date.
+    /// </summary>
+    Text = 3,
+
+    /// <summary>
+    ///     A member of an enumeration.
+    /// </summary>
+    Enum = 4,
+
+    /// <summary>
+    ///     A struct, its fields are the children.
+    /// </summary>
+    Struct = 5,
+
+    /// <summary>
+    ///     An array or a list, its items are the children.
+    /// </summary>
+    Collection = 6,
+
+    /// <summary>
+    ///     A reference to an object, which is not looked into.
+    /// </summary>
+    Reference = 7
+}
+
+/// <summary>
+///     The <see cref="InspectedValue"/> record
+///     is a value as it is shown to a person: its name, type, a text for it, and the parts it is made of.
+/// </summary>
+/// <param name="Name">The name of the field, or the index of a collection item.</param>
+/// <param name="Type">The type, written the way it is in code, for example <c>float</c> or <c>List&lt;int&gt;</c>.</param>
+/// <param name="Kind">The <see cref="ValueKind"/>.</param>
+/// <param name="Text">The value as text, for a struct a short summary of its fields.</param>
+/// <param name="Children">The fields of a struct or the items of a collection, <c>null</c> for anything else.</param>
+/// <param name="Truncated">If something was left out, because it was too deep or too long.</param>
+public sealed record InspectedValue(
+    string Name,
+    string Type,
+    ValueKind Kind,
+    string Text,
+    IReadOnlyList<InspectedValue>? Children = null,
+    bool Truncated = false);

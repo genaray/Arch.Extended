@@ -45,33 +45,6 @@ public sealed record EntityQuery(
 }
 
 /// <summary>
-///     The <see cref="ValueFilter"/> record
-///     is a condition on one field of a component, for example <c>Position.X &gt; 500</c>.
-/// </summary>
-/// <param name="Component">The full type name of the component.</param>
-/// <param name="Path">The field, for nested structs with dots, for example <c>Vector2.X</c>.</param>
-/// <param name="Operator">One of <c>==</c>, <c>!=</c>, <c>&lt;</c>, <c>&lt;=</c>, <c>&gt;</c>, <c>&gt;=</c> and for texts also <c>contains</c>.</param>
-/// <param name="Value">What to compare with. A number, <c>true</c> or <c>false</c>, the name of an enum member, or a text.</param>
-public sealed record ValueFilter(string Component, string Path, string Operator, string Value);
-
-/// <summary>
-///     The <see cref="ValueFilterException"/> class
-///     is thrown if a <see cref="ValueFilter"/> does not make sense, for example because the component has no such field.
-///     The message says what is wrong in words the person who wrote the filter can act on.
-/// </summary>
-public sealed class ValueFilterException : ArgumentException
-{
-    /// <summary>
-    ///     Creates a new <see cref="ValueFilterException"/>.
-    /// </summary>
-    /// <param name="message">What is wrong.</param>
-    public ValueFilterException(string message)
-        : base(message)
-    {
-    }
-}
-
-/// <summary>
 ///     The <see cref="EntityListItem"/> record
 ///     is one entity in a list.
 /// </summary>
@@ -137,3 +110,35 @@ public sealed record StorageDetails(
     int ChunkCapacity,
     int ChunkSizeBytes,
     int BytesPerEntity);
+
+/// <summary>
+///     The <see cref="IEntitySource"/> interface
+///     is implemented by whatever can list and inspect entities for a viewer that runs on another thread, such as a web dashboard.
+/// </summary>
+public interface IEntitySource
+{
+    /// <summary>
+    ///     Lists the entities that match a query.
+    /// </summary>
+    /// <param name="query">The <see cref="EntityQuery"/>.</param>
+    /// <returns>One <see cref="EntityPage"/>.</returns>
+    /// <exception cref="TimeoutException">If the game did not answer in time, for example because it does not run anymore.</exception>
+    Task<EntityPage> QueryAsync(EntityQuery query);
+
+    /// <summary>
+    ///     Looks into an entity.
+    /// </summary>
+    /// <param name="id">The id of the entity.</param>
+    /// <param name="version">The version of the entity.</param>
+    /// <returns>The <see cref="EntityDetails"/>, or <c>null</c> if the entity does not exist (anymore).</returns>
+    /// <exception cref="TimeoutException">If the game did not answer in time, for example because it does not run anymore.</exception>
+    Task<EntityDetails?> InspectAsync(int id, int version);
+
+    /// <summary>
+    ///     Lists the fields of a component that can be filtered by.
+    /// </summary>
+    /// <param name="component">The full type name of the component.</param>
+    /// <returns>The <see cref="ComponentField"/>s, or <c>null</c> if no entity of the world has that component.</returns>
+    /// <exception cref="TimeoutException">If the game did not answer in time, for example because it does not run anymore.</exception>
+    Task<IReadOnlyList<ComponentField>?> FieldsAsync(string component);
+}
