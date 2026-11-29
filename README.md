@@ -262,7 +262,7 @@ public void Kill(in Entity entity, in Health health, CommandBuffer buffer)
 }
 ```
 
-The generated code gives every system one buffer (`CommandBuffer` property) and plays it back after the query. In a `ParallelGroup` the playback of systems that run at the same time waits until nothing else runs: right before a system that runs alone and when the phase ends, always in the order the systems were added in (see below).
+The generated code gives every system one buffer (`CommandBuffer` property) and plays it back after the query. In a `ParallelGroup` the playback waits until the whole stage is done and then runs the systems in the order they were added in.
 Static query methods, and methods of classes that are no `BaseSystem`, receive the buffer like any other data, you pass it to the generated method yourself.
 
 The generator also looks for direct structural calls in query methods and the methods they call in the same project (`World.Destroy`, `entity.Add<T>()`, anything Arch marks with `[StructuralChange]`).
@@ -305,17 +305,15 @@ The generator tells it what a system touches: `ref` components are written, `in`
 World.SharedJobScheduler = new JobScheduler();       // The scheduler of Arch, which parallel queries use as well
 
 var group = new ParallelGroup<float>("Systems", new MovementSystem(world), new AiSystem(world), new CommandBufferSystem<float>(world));
-Console.WriteLine(group.DescribePlan());             // Shows which system waits for which, group.GetSchedule() gives the same as data
+Console.WriteLine(group.DescribeStages());           // Shows which systems run together
 ```
 
-* Every system starts as soon as the earlier systems it conflicts with, or has to run after (`Order`, `UpdateAfter`), are done. It does not wait for the others, so a slow system only holds back the systems that depend on it.
-  Systems that conflict keep the order they were added in, so the result is the same as running the group sequentially.
-* Systems that do not declare what they touch run alone, they wait for all earlier systems and all later systems wait for them: hand written `Update` overrides, queries without components, `[Query(Parallel = true)]` queries and queries with direct structural changes.
+* Systems that conflict keep the order they were added in, so the result is the same as running the group sequentially.
+* Systems that do not declare what they touch run alone: hand written `Update` overrides, queries without components, `[Query(Parallel = true)]` queries and queries with direct structural changes.
   Implement `DescribeAccess` yourself to declare them (`access.Write<Position>()`).
 * Query methods must only touch the components passed to them. Systems running at the same time must not create or destroy entities or add components, record this in the `CommandBuffer` parameter instead.
-  The commands are applied at the next point where nothing else runs: right before a system that runs alone (for example a `CommandBufferSystem`) and when the phase ends, in the order the systems were added in. They are not applied after each group of systems that ran together. A system that runs alone applies its own commands after each query, as in a plain `Group`.
-* The systems run on the job scheduler of Arch (`JobSchedulerExecutor`) without allocating, the calling thread works on them while it waits. If every system waits for the one before it, they simply run one after another on the calling thread.
-* Use `new ParallelGroup<float>(name, executor, systems)` to choose how the systems run: `new JobSchedulerExecutor(scheduler)` for a scheduler of your own, `ParallelForExecutor` for the .NET thread pool without any setup, or your own `IParallelExecutor`.
+* The stages run on the job scheduler of Arch (`JobSchedulerExecutor`) without allocating. The calling thread runs the first system of a stage itself.
+* Use `new ParallelGroup<float>(name, executor, systems)` to choose how stages run: `new JobSchedulerExecutor(scheduler)` for a scheduler of your own, `ParallelForExecutor` for the .NET thread pool without any setup, or your own `IParallelExecutor`.
 
 # Contributing
 

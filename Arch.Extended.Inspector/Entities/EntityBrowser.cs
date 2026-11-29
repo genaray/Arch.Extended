@@ -11,10 +11,6 @@ namespace Arch.Extended.Inspector.Entities;
 /// <remarks>
 ///     It reads the world, so it must run on the thread that updates it, at a moment where no system runs.
 ///     An <c>InspectorSession</c> takes care of that for requests coming from other threads.
-///     How it fits together: <see cref="Page"/> walks the archetypes of the world. An archetype whose components do not fit the query is skipped as a whole.
-///     Without filters on values the entities of an archetype are counted and the wanted ones are taken straight from the chunks. With filters a <see cref="ValueMatcher"/>
-///     is prepared for the archetype and the values of its entities are read, but no more than <see cref="EntityQuery.MaxScanned"/>. <see cref="Inspect"/> then opens one entity,
-///     with its components turned into <see cref="InspectedValue"/>s by the <see cref="ObjectInspector"/>.
 /// </remarks>
 public static class EntityBrowser
 {
@@ -33,10 +29,17 @@ public static class EntityBrowser
     /// <returns>One <see cref="EntityPage"/>.</returns>
     public static EntityPage Page(World world, EntityQuery query)
     {
+        var skip = Math.Max(0, query.Skip);
+        var toSkip = skip;
         var take = Math.Min(Math.Max(0, query.Take), EntityQuery.MaxTake);
-        var page = new PageBuilder(Math.Max(0, query.Skip), take);
         var filters = query.Filters;
         var required = query.With.Concat(filters.Select(filter => filter.Component)).Distinct().ToArray();
+
+        var items = new List<EntityListItem>(Math.Min(take, InitialPageCapacity));
+        var total = 0;
+        var scanned = 0;
+        var archetypeCount = 0;
+        var truncated = false;
 
         foreach (var archetype in world.Archetypes.AsSpan())
         {
@@ -47,69 +50,55 @@ public static class EntityBrowser
 
             if (filters.Count == 0)
             {
-                page.ArchetypeCount++;
-                page.Total += archetype.EntityCount;
-                AddRange(archetype, page);
+                archetypeCount++;
+                total += archetype.EntityCount;
+                AddRange(archetype, ref toSkip, take, items);
                 continue;
             }
 
             var matchers = filters.Select(filter => ValueMatcher.Create(filter, archetype)).ToArray();
-            if (page.Scanned >= EntityQuery.MaxScanned)
+            if (scanned >= EntityQuery.MaxScanned)
             {
-                page.Truncated = true;
+                truncated = true;
                 break;
             }
 
-            page.ArchetypeCount += Scan(archetype, matchers!, page) ? 1 : 0;
+            var found = Scan(archetype, matchers!, skip, take, items, ref total, ref scanned, ref truncated);
+            archetypeCount += found ? 1 : 0;
         }
 
-        return page.ToPage();
-    }
-
-    /// <summary>
-    ///     Checks whether an archetype has the components a query asks for, which depends on its signature only and not on any entity.
-    /// </summary>
-    private static bool Matches(Archetype archetype, string[] required, EntityQuery query)
-    {
-        var names = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var component in archetype.Signature.Components)
-        {
-            names.Add(ComponentFields.FullNameOf(component.Type));
-        }
-
-        return required.All(names.Contains)
-               && (query.Any.Count == 0 || query.Any.Any(names.Contains))
-               && !query.Without.Any(names.Contains);
+        return new EntityPage(total, skip, items, archetypeCount, truncated);
     }
 
     /// <summary>
     ///     Adds the entities of an archetype to a page without looking at their values.
     /// </summary>
-    private static void AddRange(Archetype archetype, PageBuilder page)
+    private static void AddRange(Archetype archetype, ref int toSkip, int take, List<EntityListItem> items)
     {
-        if (page.IsFull)
+        if (items.Count >= take)
         {
             return;
         }
 
         var label = LabelOf(archetype);
-        for (var chunkIndex = 0; chunkIndex < archetype.ChunkCount && !page.IsFull; chunkIndex++)
+        for (var chunkIndex = 0; chunkIndex < archetype.ChunkCount && items.Count < take; chunkIndex++)
         {
             ref var chunk = ref archetype.GetChunk(chunkIndex);
-            var start = Math.Min(page.ToSkip, chunk.Count);
-            page.ToSkip -= start;
+            var start = Math.Min(toSkip, chunk.Count);
+            toSkip -= start;
 
-            for (var index = start; index < chunk.Count && !page.IsFull; index++)
+            for (var index = start; index < chunk.Count && items.Count < take; index++)
             {
-                page.Add(chunk.Entities[index], label, chunkIndex, index);
+                var entity = chunk.Entities[index];
+                items.Add(new EntityListItem(entity.Id, entity.Version, label, chunkIndex, index));
             }
         }
     }
 
     /// <summary>
-    ///     Looks at the values of every entity of an archetype, until <see cref="EntityQuery.MaxScanned"/> entities were looked at. Returns <c>true</c> if at least one of them matched.
+    ///     Looks at the values of every entity of an archetype. Returns <c>true</c> if at least one of them matched.
     /// </summary>
-    private static bool Scan(Archetype archetype, ValueMatcher?[] matchers, PageBuilder page)
+    private static bool Scan(Archetype archetype, ValueMatcher?[] matchers, int skip, int take, List<EntityListItem> items, ref int total, ref int scanned, ref bool truncated)
     {
         var label = LabelOf(archetype);
         var any = false;
@@ -125,25 +114,26 @@ public static class EntityBrowser
 
             for (var index = 0; index < chunk.Count; index++)
             {
-                if (page.Scanned >= EntityQuery.MaxScanned)
+                if (scanned >= EntityQuery.MaxScanned)
                 {
-                    page.Truncated = true;
+                    truncated = true;
                     return any;
                 }
 
-                page.Scanned++;
+                scanned++;
                 if (!AllMatch(matchers, arrays, index))
                 {
                     continue;
                 }
 
                 any = true;
-                if (page.Total >= page.Skip && !page.IsFull)
+                if (total >= skip && items.Count < take)
                 {
-                    page.Add(chunk.Entities[index], label, chunkIndex, index);
+                    var entity = chunk.Entities[index];
+                    items.Add(new EntityListItem(entity.Id, entity.Version, label, chunkIndex, index));
                 }
 
-                page.Total++;
+                total++;
             }
         }
 
@@ -164,14 +154,6 @@ public static class EntityBrowser
         }
 
         return true;
-    }
-
-    /// <summary>
-    ///     Writes the components of an archetype in one line, for example <c>Position + Velocity</c>.
-    /// </summary>
-    private static string LabelOf(Archetype archetype)
-    {
-        return string.Join(ComponentSeparator, archetype.Signature.Components.ToArray().Select(component => component.Type.Name));
     }
 
     /// <summary>
@@ -197,18 +179,6 @@ public static class EntityBrowser
             .ToArray();
 
         return new EntityDetails(id, version, world.Id, LabelOf(archetype), components, StorageOf(world, entity, archetype));
-    }
-
-    /// <summary>
-    ///     An <see cref="Entity"/> can not be created from outside of Arch, but it is only three numbers. Setting them on a boxed copy works for read-only fields as well.
-    /// </summary>
-    private static Entity CreateEntity(int worldId, int id, int version)
-    {
-        object boxed = default(Entity);
-        IdField.SetValue(boxed, id);
-        WorldIdField.SetValue(boxed, worldId);
-        VersionField.SetValue(boxed, version);
-        return (Entity)boxed;
     }
 
     /// <summary>
@@ -255,6 +225,25 @@ public static class EntityBrowser
     }
 
     /// <summary>
+    ///     Lists the fields of a component that a <see cref="ValueFilter"/> can look at.
+    /// </summary>
+    /// <param name="world">The <see cref="World"/>.</param>
+    /// <param name="component">The full type name of the component.</param>
+    /// <returns>The <see cref="ComponentField"/>s, or <c>null</c> if no archetype of the world has that component.</returns>
+    public static IReadOnlyList<ComponentField>? FieldsOf(World world, string component)
+    {
+        foreach (var archetype in world.Archetypes.AsSpan())
+        {
+            if (ComponentFields.FindComponent(archetype, component) is { } found)
+            {
+                return ComponentFields.Of(found.Type);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     ///     Describes where an entity is stored. Expects that the entity exists.
     /// </summary>
     private static StorageDetails StorageOf(World world, Entity entity, Archetype archetype)
@@ -275,94 +264,38 @@ public static class EntityBrowser
     }
 
     /// <summary>
-    ///     Lists the fields of a component that a <see cref="ValueFilter"/> can look at.
+    ///     Checks whether an archetype has the components a query asks for, which depends on its signature only and not on any entity.
     /// </summary>
-    /// <param name="world">The <see cref="World"/>.</param>
-    /// <param name="component">The full type name of the component.</param>
-    /// <returns>The <see cref="ComponentField"/>s, or <c>null</c> if no archetype of the world has that component.</returns>
-    public static IReadOnlyList<ComponentField>? FieldsOf(World world, string component)
+    private static bool Matches(Archetype archetype, string[] required, EntityQuery query)
     {
-        foreach (var archetype in world.Archetypes.AsSpan())
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var component in archetype.Signature.Components)
         {
-            if (ComponentFields.FindComponent(archetype, component) is { } found)
-            {
-                return ComponentFields.Of(found.Type);
-            }
+            names.Add(ComponentFields.FullNameOf(component.Type));
         }
 
-        return null;
+        return required.All(names.Contains)
+               && (query.Any.Count == 0 || query.Any.Any(names.Contains))
+               && !query.Without.Any(names.Contains);
     }
 
     /// <summary>
-    ///     Collects the entities of a page while the archetypes are walked, and the numbers the <see cref="EntityPage"/> reports.
+    ///     Writes the components of an archetype in one line, for example <c>Position + Velocity</c>.
     /// </summary>
-    private sealed class PageBuilder
+    private static string LabelOf(Archetype archetype)
     {
-        private readonly int _take;
-        private readonly List<EntityListItem> _items;
+        return string.Join(ComponentSeparator, archetype.Signature.Components.ToArray().Select(component => component.Type.Name));
+    }
 
-        /// <summary>
-        ///     Creates an empty page.
-        /// </summary>
-        /// <param name="skip">How many matching entities to skip.</param>
-        /// <param name="take">How many matching entities to keep at most.</param>
-        public PageBuilder(int skip, int take)
-        {
-            Skip = skip;
-            ToSkip = skip;
-            _take = take;
-            _items = new List<EntityListItem>(Math.Min(take, InitialPageCapacity));
-        }
-
-        /// <summary>
-        ///     How many matching entities the page skips.
-        /// </summary>
-        public int Skip { get; }
-
-        /// <summary>
-        ///     How many entities are still to be skipped when walking without values, counted down while the archetypes are walked.
-        /// </summary>
-        public int ToSkip { get; set; }
-
-        /// <summary>
-        ///     How many entities matched so far.
-        /// </summary>
-        public int Total { get; set; }
-
-        /// <summary>
-        ///     How many entities had their values read so far.
-        /// </summary>
-        public int Scanned { get; set; }
-
-        /// <summary>
-        ///     In how many archetypes the matching entities live.
-        /// </summary>
-        public int ArchetypeCount { get; set; }
-
-        /// <summary>
-        ///     Whether the scan stopped at <see cref="EntityQuery.MaxScanned"/> entities.
-        /// </summary>
-        public bool Truncated { get; set; }
-
-        /// <summary>
-        ///     Whether the page holds as many entities as were asked for.
-        /// </summary>
-        public bool IsFull => _items.Count >= _take;
-
-        /// <summary>
-        ///     Adds an entity to the page.
-        /// </summary>
-        public void Add(Entity entity, string archetype, int chunk, int slot)
-        {
-            _items.Add(new EntityListItem(entity.Id, entity.Version, archetype, chunk, slot));
-        }
-
-        /// <summary>
-        ///     Creates the <see cref="EntityPage"/> of everything collected.
-        /// </summary>
-        public EntityPage ToPage()
-        {
-            return new EntityPage(Total, Skip, _items, ArchetypeCount, Truncated);
-        }
+    /// <summary>
+    ///     An <see cref="Entity"/> can not be created from outside of Arch, but it is only three numbers. Setting them on a boxed copy works for read-only fields as well.
+    /// </summary>
+    private static Entity CreateEntity(int worldId, int id, int version)
+    {
+        object boxed = default(Entity);
+        IdField.SetValue(boxed, id);
+        WorldIdField.SetValue(boxed, worldId);
+        VersionField.SetValue(boxed, version);
+        return (Entity)boxed;
     }
 }

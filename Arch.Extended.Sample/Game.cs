@@ -118,7 +118,7 @@ public class Game : Microsoft.Xna.Framework.Game
             Observer = _profiler
         };
         _updateSystems.Initialize();
-        Console.WriteLine(_updateSystems.DescribePlan());
+        Console.WriteLine(_updateSystems.DescribeStages());
 
         // The draw system must be its own group, since monogame differentiates between update and draw.
         _drawSystems = new Group<GameTime>("Draw", new DrawSystem(_world, _spriteBatch));

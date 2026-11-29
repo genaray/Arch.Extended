@@ -12,8 +12,6 @@ namespace Arch.Extended.Inspector;
 ///     Taking a snapshot reads the world, so it must not run while the world is changed structurally on another thread.
 ///     Call it from the thread that updates the world, for example between two frames.
 ///     The cost grows with the amount of chunks, not with the amount of entities.
-///     How it fits together: <see cref="Capture(World)"/> describes every archetype from its chunk headers, then adds the archetypes up to one <see cref="ComponentUsage"/> per component type.
-///     The reflection based <see cref="ComponentInfo"/> of a component type is created once and shared by all worlds.
 /// </remarks>
 public static class WorldSnapshotter
 {

@@ -99,7 +99,7 @@ public interface IArchSerializer
 /// <remarks>
 ///     <para>
 ///         Components that hold no references are saved as the block of memory they are, which makes saving and loading fast: millions of entities take a fraction of a second.
-///         Components that hold references, for example a string, are saved one by one with MessagePack. Pass formatters of your own for component types that MessagePack does not know how to save. A formatter is used for every component type it is for, also for one without references that would otherwise be copied as memory.
+///         Components that hold references, for example a string, are saved one by one with MessagePack. Pass formatters of your own for component types that MessagePack does not know how to save.
 ///     </para>
 ///     <para>
 ///         Component types are saved by name, so data can be loaded in another run of the program in which the components were used in another order, or not at all yet.
@@ -121,7 +121,7 @@ public class ArchBinarySerializer : IArchSerializer
     /// </summary>
     private const int StreamBufferSize = 80 * 1024;
 
-    private readonly BinaryFormatters _formatters;
+    private readonly MessagePackSerializerOptions _options;
     private readonly ComponentTypes _types;
 
     /// <summary>
@@ -141,7 +141,7 @@ public class ArchBinarySerializer : IArchSerializer
     public ArchBinarySerializer(PersistenceOptions options, params IMessagePackFormatter[] customFormatters)
     {
         _types = new ComponentTypes(options);
-        var messagePack = MessagePackSerializerOptions.Standard.WithResolver(
+        _options = MessagePackSerializerOptions.Standard.WithResolver(
             MessagePack.Resolvers.CompositeResolver.Create(
                 customFormatters.ToList(),
                 new List<IFormatterResolver>
@@ -149,7 +149,6 @@ public class ArchBinarySerializer : IArchSerializer
                     MessagePack.Resolvers.BuiltinResolver.Instance,
                     MessagePack.Resolvers.ContractlessStandardResolverAllowPrivate.Instance
                 }));
-        _formatters = new BinaryFormatters(messagePack, customFormatters);
     }
 
     /// <inheritdoc/>
@@ -169,19 +168,19 @@ public class ArchBinarySerializer : IArchSerializer
     /// <inheritdoc/>
     public void Serialize(IBufferWriter<byte> writer, World world, Entity entity)
     {
-        BinaryFormat.WriteEntity(new BinaryOutput(writer), world, entity, _formatters);
+        BinaryFormat.WriteEntity(new BinaryOutput(writer), world, entity, _options);
     }
 
     /// <inheritdoc/>
     public Entity Deserialize(World world, byte[] entity)
     {
-        return Read(entity, input => BinaryFormat.ReadEntity(input, world, _types, _formatters));
+        return Read(entity, input => BinaryFormat.ReadEntity(input, world, _types, _options));
     }
 
     /// <inheritdoc/>
     public Entity Deserialize(Stream stream, World world)
     {
-        return Read(StreamBytes.ReadAll(stream), input => BinaryFormat.ReadEntity(input, world, _types, _formatters));
+        return Read(StreamBytes.ReadAll(stream), input => BinaryFormat.ReadEntity(input, world, _types, _options));
     }
 
     /// <inheritdoc/>
@@ -201,19 +200,19 @@ public class ArchBinarySerializer : IArchSerializer
     /// <inheritdoc/>
     public void Serialize(IBufferWriter<byte> writer, World world)
     {
-        BinaryFormat.WriteWorld(new BinaryOutput(writer), world, _formatters);
+        BinaryFormat.WriteWorld(new BinaryOutput(writer), world, _options);
     }
 
     /// <inheritdoc/>
     public World Deserialize(byte[] world)
     {
-        return Read(world, input => BinaryFormat.ReadWorld(input, _types, _formatters));
+        return Read(world, input => BinaryFormat.ReadWorld(input, _types, _options));
     }
 
     /// <inheritdoc/>
     public World Deserialize(Stream stream)
     {
-        return Read(StreamBytes.ReadAll(stream), input => BinaryFormat.ReadWorld(input, _types, _formatters));
+        return Read(StreamBytes.ReadAll(stream), input => BinaryFormat.ReadWorld(input, _types, _options));
     }
 
     private static void WriteToStream(Stream stream, Action<IBufferWriter<byte>> write)
@@ -407,8 +406,7 @@ public class ArchJsonSerializer : IArchSerializer
     private delegate T ReadJson<out T>(ref JsonReader reader, int length);
 
     /// <summary>
-    ///     Reads from json and turns what Utf8Json complains about into a <see cref="PersistenceException"/>. Utf8Json can run out of its data while it builds its message for
-    ///     a text that does not end, which is an <see cref="IndexOutOfRangeException"/> and also means the data is damaged.
+    ///     Reads from json and turns what Utf8Json complains about into a <see cref="PersistenceException"/>.
     /// </summary>
     private static T Read<T>(ReadOnlyMemory<byte> data, ReadJson<T> read)
     {
@@ -418,7 +416,7 @@ public class ArchJsonSerializer : IArchSerializer
             var reader = new JsonReader(segment.Array!, segment.Offset);
             return read(ref reader, data.Length);
         }
-        catch (Exception exception) when (exception is JsonParsingException or IndexOutOfRangeException)
+        catch (JsonParsingException exception)
         {
             throw new PersistenceException($"The data is not valid json: {exception.Message}", exception);
         }

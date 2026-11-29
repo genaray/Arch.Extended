@@ -17,12 +17,6 @@ namespace Arch.Extended.Inspector.Prometheus;
 ///         Histograms use the same bucket bounds for all instruments, the default ones suit durations in seconds.
 ///         The class is thread-safe, a value can be recorded while a scrape runs.
 ///     </para>
-///     <para>
-///         How it fits together: the constructor starts a <see cref="MeterListener"/>. For every instrument of the meter that can be exported it creates an <c>InstrumentState</c>,
-///         which keeps one <c>Series</c> (a value, or the buckets of a histogram) per combination of labels, and hands every measurement to it.
-///         <see cref="Collect"/> clears the series of gauges and counters, asks the observable instruments to report again, and turns the states into <see cref="MetricFamily"/>s.
-///         <see cref="PrometheusTextFormat"/> writes those as text, <see cref="PrometheusNames"/> translates the names.
-///     </para>
 /// </remarks>
 public sealed class PrometheusExporter : IDisposable
 {
@@ -56,9 +50,9 @@ public sealed class PrometheusExporter : IDisposable
 
         _listener.InstrumentPublished = OnInstrumentPublished;
         _listener.MeasurementsCompleted = OnMeasurementsCompleted;
-        _listener.SetMeasurementEventCallback<int>((_, value, tags, state) => ((InstrumentState)state!).Record(value, tags));
-        _listener.SetMeasurementEventCallback<long>((_, value, tags, state) => ((InstrumentState)state!).Record(value, tags));
-        _listener.SetMeasurementEventCallback<double>((_, value, tags, state) => ((InstrumentState)state!).Record(value, tags));
+        _listener.SetMeasurementEventCallback<int>((_, value, tags, state) => Record(state, value, tags));
+        _listener.SetMeasurementEventCallback<long>((_, value, tags, state) => Record(state, value, tags));
+        _listener.SetMeasurementEventCallback<double>((_, value, tags, state) => Record(state, value, tags));
         _listener.Start();
     }
 
@@ -70,12 +64,7 @@ public sealed class PrometheusExporter : IDisposable
     {
         lock (_collectGate)
         {
-            // Copied so that the observable callbacks below run without holding the lock of the list.
-            InstrumentState[] states;
-            lock (_instrumentsGate)
-            {
-                states = _instruments.ToArray();
-            }
+            var states = Snapshot();
 
             // A series that is not reported anymore, for example an archetype that dropped out of the top list, must disappear.
             foreach (var state in states.Where(state => state.Type != MetricType.Histogram))
@@ -110,6 +99,17 @@ public sealed class PrometheusExporter : IDisposable
     }
 
     /// <summary>
+    ///     Copies the list of instruments so that <see cref="Collect"/> can iterate it without holding the lock while observable callbacks run.
+    /// </summary>
+    private InstrumentState[] Snapshot()
+    {
+        lock (_instrumentsGate)
+        {
+            return _instruments.ToArray();
+        }
+    }
+
+    /// <summary>
     ///     Subscribes to an instrument of the exported meter, using its <see cref="InstrumentState"/> as listener state so that measurements find their way back.
     /// </summary>
     private void OnInstrumentPublished(Instrument instrument, MeterListener listener)
@@ -126,6 +126,17 @@ public sealed class PrometheusExporter : IDisposable
         }
 
         listener.EnableMeasurementEvents(instrument, state);
+    }
+
+    /// <summary>
+    ///     Forgets an instrument whose meter was disposed.
+    /// </summary>
+    private void OnMeasurementsCompleted(Instrument instrument, object? state)
+    {
+        lock (_instrumentsGate)
+        {
+            _instruments.RemoveAll(candidate => ReferenceEquals(candidate, state));
+        }
     }
 
     /// <summary>
@@ -155,14 +166,11 @@ public sealed class PrometheusExporter : IDisposable
     }
 
     /// <summary>
-    ///     Forgets an instrument whose meter was disposed.
+    ///     Forwards a measurement of any numeric instrument to the <see cref="InstrumentState"/> that was attached when subscribing.
     /// </summary>
-    private void OnMeasurementsCompleted(Instrument instrument, object? state)
+    private static void Record(object? state, double value, ReadOnlySpan<KeyValuePair<string, object?>> tags)
     {
-        lock (_instrumentsGate)
-        {
-            _instruments.RemoveAll(candidate => ReferenceEquals(candidate, state));
-        }
+        ((InstrumentState)state!).Record(value, tags);
     }
 
     /// <summary>
@@ -265,24 +273,20 @@ public sealed class PrometheusExporter : IDisposable
         {
             var unit = _instrument.Unit;
             var name = PrometheusNames.Metric(_instrument.Name, unit, Type);
-            var samples = Array.Empty<MetricSample>();
-            var histograms = Array.Empty<HistogramSample>();
 
             lock (_gate)
             {
-                var ordered = _series.Values.OrderBy(series => LabelKey(series.Labels), StringComparer.Ordinal);
+                var ordered = _series.Values.OrderBy(series => LabelKey(series.Labels), StringComparer.Ordinal).ToArray();
 
-                if (Type == MetricType.Histogram)
-                {
-                    histograms = ordered.Select(series => series.ToHistogram(_bounds)).ToArray();
-                }
-                else
-                {
-                    samples = ordered.Select(series => new MetricSample(series.Labels, series.Value)).ToArray();
-                }
+                return new MetricFamily(
+                    name,
+                    _instrument.Name,
+                    Type,
+                    unit ?? string.Empty,
+                    _instrument.Description ?? string.Empty,
+                    Type == MetricType.Histogram ? Array.Empty<MetricSample>() : ordered.Select(series => new MetricSample(series.Labels, series.Value)).ToArray(),
+                    Type == MetricType.Histogram ? ordered.Select(series => series.ToHistogram(_bounds)).ToArray() : Array.Empty<HistogramSample>());
             }
-
-            return new MetricFamily(name, _instrument.Name, Type, unit ?? string.Empty, _instrument.Description ?? string.Empty, samples, histograms);
         }
 
         /// <summary>
