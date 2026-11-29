@@ -103,3 +103,23 @@ public struct Sprite
         Color = color;
     }
 }
+
+/// <summary>
+///     How long an entity lives, in seconds. The <see cref="LifetimeSystem"/> destroys the entity when it ran out.
+/// </summary>
+public struct Lifetime
+{
+    /// <summary>
+    ///     The seconds that are left.
+    /// </summary>
+    public float Seconds;
+
+    /// <summary>
+    ///     Constructs a new <see cref="Lifetime"/> instance.
+    /// </summary>
+    /// <param name="seconds">The seconds the entity lives.</param>
+    public Lifetime(float seconds)
+    {
+        Seconds = seconds;
+    }
+}

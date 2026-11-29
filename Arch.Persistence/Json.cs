@@ -1,822 +1,481 @@
-﻿using Arch.Core;
-using Arch.Core.Extensions;
+using Arch.Core;
 using Arch.Core.Extensions.Dangerous;
-using Arch.Core.Utils;
-using Arch.LowLevel.Jagged;
-using CommunityToolkit.HighPerformance;
-using System.Runtime.CompilerServices;
 using Utf8Json;
 
 namespace Arch.Persistence;
 
-
 /// <summary>
-///     The <see cref="SingleEntityFormatter"/> class
-///     is a <see cref="IJsonFormatter{Entity}"/> to (de)serialize a single <see cref="Entity"/>to or from json.
+///     The <see cref="JsonFormat"/> class
+///     writes and reads worlds and single entities as JSON, the format of <see cref="ArchJsonSerializer"/>.
 /// </summary>
-public partial class SingleEntityFormatter : IJsonFormatter<Entity>
+/// <remarks>
+///     <para>
+///         The structure is the one of the binary format, see <see cref="BinaryFormat"/>, only readable: the chunk layout, a table of the component types by name and size,
+///         the ids that are free again, and for each archetype its components and chunks. A chunk holds its entities as pairs of id and version and, for each component, an array of its values.
+///     </para>
+///     <para>
+///         A world is written top to bottom as it is laid out in the data, see <see cref="WriteWorld"/>: format and version, chunk layout, component table, free ids, archetypes,
+///         for each of them its chunks, for each chunk its entities and component arrays. <see cref="ReadWorld"/> mirrors it and hands everything it reads to a <see cref="WorldRestorer"/>.
+///         An entity is the same without the world around it, see <see cref="WriteEntity"/>. The properties always come in the same order, a reader expects them in it.
+///     </para>
+/// </remarks>
+internal static class JsonFormat
 {
+    /// <summary>
+    ///     The name that marks JSON as a world.
+    /// </summary>
+    private const string WorldFormat = "arch-world";
 
     /// <summary>
-    ///     The <see cref="EntityWorld"/> the entity belongs to. 
+    ///     The name that marks JSON as a single entity.
     /// </summary>
-    internal World EntityWorld { get; set; } = null!;
+    private const string EntityFormat = "arch-entity";
 
-    /// <inheritdoc cref="IJsonFormatter{T}.Serialize"/>
-    public void Serialize(ref JsonWriter writer, Entity value, IJsonFormatterResolver formatterResolver)
+    /// <summary>
+    ///     The version of the format. It is raised when the format changes in a way that older readers can not read.
+    /// </summary>
+    private const int Version = 1;
+
+    /// <summary>
+    ///     Writes a world as UTF-8 text.
+    /// </summary>
+    /// <param name="world">The <see cref="World"/>.</param>
+    /// <param name="resolver">The <see cref="IJsonFormatterResolver"/> that finds the formatters of the components.</param>
+    public static byte[] WriteWorld(World world, IJsonFormatterResolver resolver)
     {
-        writer.WriteBeginObject();
+        var export = new WorldExport(world);
+        var writer = new JsonWriter();
 
-        // Write id
-        writer.WritePropertyName("id");
-        writer.WriteInt32(value.Id);
-        writer.WriteValueSeparator();
+        WriteHeader(ref writer, WorldFormat);
+        WriteProperty(ref writer, "baseChunkSize");
+        writer.WriteInt32(world.BaseChunkSize);
+        WriteProperty(ref writer, "baseChunkEntityCount");
+        writer.WriteInt32(world.BaseChunkEntityCount);
 
-#if !PURE_ECS
+        WriteProperty(ref writer, "components");
+        WriteComponentTable(ref writer, ComponentTypes.Describe(export.Components));
 
-        // Write world
-        writer.WritePropertyName("worldId");
-        writer.WriteInt32(value.WorldId);
-        writer.WriteValueSeparator();
-
-#endif
-
-        // Write size
-        var componentTypes = value.GetComponentTypes();
-        writer.WritePropertyName("size");
-        writer.WriteInt32(componentTypes.Count);
-        writer.WriteValueSeparator();
-
-        // Write components
-        writer.WritePropertyName("components");
+        WriteProperty(ref writer, "recycled");
+        var freeIds = world.GetRecycledEntityIds();
         writer.WriteBeginArray();
-        foreach (ref var type in componentTypes.Components)
+        for (var index = 0; index < freeIds.Count; index++)
         {
-            // Write type
-            writer.WriteBeginObject();
-            writer.WritePropertyName("type");
-            JsonSerializer.Serialize(ref writer, type);
-            writer.WriteValueSeparator();
-
-            // Write component
-            writer.WritePropertyName("component");
-            var cmp = value.Get(type);
-            JsonSerializer.NonGeneric.Serialize(ref writer, cmp, formatterResolver);
-            writer.WriteEndObject();
-            writer.WriteValueSeparator();
+            WriteItemSeparator(ref writer, index);
+            var (id, version) = freeIds[index];
+            WritePair(ref writer, id, version);
         }
-        writer.AdvanceOffset(-1);
+
+        writer.WriteEndArray();
+
+        WriteProperty(ref writer, "archetypes");
+        writer.WriteBeginArray();
+        for (var index = 0; index < export.Archetypes.Length; index++)
+        {
+            WriteItemSeparator(ref writer, index);
+            WriteArchetype(ref writer, export, export.Archetypes[index], resolver);
+        }
+
+        writer.WriteEndArray();
+        writer.WriteEndObject();
+        return writer.ToUtf8ByteArray();
+    }
+
+    /// <summary>
+    ///     Writes an archetype: the positions of its components in the table, then its chunks.
+    /// </summary>
+    private static void WriteArchetype(ref JsonWriter writer, WorldExport export, Archetype archetype, IJsonFormatterResolver resolver)
+    {
+        var types = archetype.Signature.Components.ToArray();
+
+        writer.WriteBeginObject();
+        WriteProperty(ref writer, "components", true);
+        writer.WriteBeginArray();
+        for (var index = 0; index < types.Length; index++)
+        {
+            WriteItemSeparator(ref writer, index);
+            writer.WriteInt32(export.PositionOf(types[index]));
+        }
+
+        writer.WriteEndArray();
+
+        WriteProperty(ref writer, "chunkCount");
+        writer.WriteInt32(archetype.ChunkCount);
+
+        WriteProperty(ref writer, "chunks");
+        writer.WriteBeginArray();
+        for (var index = 0; index < archetype.ChunkCount; index++)
+        {
+            WriteItemSeparator(ref writer, index);
+            WriteChunk(ref writer, ref archetype.GetChunk(index), types, resolver);
+        }
 
         writer.WriteEndArray();
         writer.WriteEndObject();
     }
 
-    /// <inheritdoc cref="IJsonFormatter{T}.Deserialize"/>
-    public Entity Deserialize(ref JsonReader reader, IJsonFormatterResolver formatterResolver)
+    /// <summary>
+    ///     Writes a chunk: its capacity, its entities and one array of values for every component of the archetype.
+    /// </summary>
+    private static void WriteChunk(ref JsonWriter writer, ref Chunk chunk, ComponentType[] types, IJsonFormatterResolver resolver)
     {
-        reader.ReadIsBeginObject();
+        writer.WriteBeginObject();
+        WriteProperty(ref writer, "capacity", true);
+        writer.WriteInt32(chunk.Capacity);
 
-        // Read id
-        reader.ReadPropertyName();
-        var entityId = reader.ReadInt32();
-        reader.ReadIsValueSeparator();
+        WriteProperty(ref writer, "entities");
+        writer.WriteBeginArray();
+        for (var index = 0; index < chunk.Count; index++)
+        {
+            WriteItemSeparator(ref writer, index);
+            WritePair(ref writer, chunk.Entities[index].Id, chunk.Entities[index].Version);
+        }
 
-#if !PURE_ECS
+        writer.WriteEndArray();
 
-        // Read world id
-        reader.ReadPropertyName();
-        var worldId = reader.ReadInt32();
-        reader.ReadIsValueSeparator();
+        WriteProperty(ref writer, "data");
+        writer.WriteBeginArray();
+        for (var index = 0; index < types.Length; index++)
+        {
+            WriteItemSeparator(ref writer, index);
+            ComponentCodec.For(types[index].Type).WriteJson(chunk.GetArray(types[index]), chunk.Count, ref writer, resolver);
+        }
 
-#endif
+        writer.WriteEndArray();
+        writer.WriteEndObject();
+    }
 
-        // Read size
-        reader.ReadPropertyName();
-        var size = reader.ReadInt32();
-        reader.ReadIsValueSeparator();
+    /// <summary>
+    ///     Reads a world, the mirror of <see cref="WriteWorld"/>.
+    /// </summary>
+    /// <param name="reader">The <see cref="JsonReader"/>.</param>
+    /// <param name="componentTypes">The <see cref="ComponentTypes"/> that find the components by name.</param>
+    /// <param name="resolver">The <see cref="IJsonFormatterResolver"/> that finds the formatters of the components.</param>
+    /// <param name="dataLength">How many bytes the JSON has.</param>
+    /// <returns>The new <see cref="World"/>.</returns>
+    /// <exception cref="PersistenceException">If the data can not be read. No world is left behind then.</exception>
+    public static World ReadWorld(ref JsonReader reader, ComponentTypes componentTypes, IJsonFormatterResolver resolver, int dataLength)
+    {
+        ReadHeader(ref reader, WorldFormat);
 
-        var components = new object[size];
+        ExpectProperty(ref reader, "baseChunkSize");
+        var baseChunkSize = reader.ReadInt32();
+        ExpectProperty(ref reader, "baseChunkEntityCount");
+        var baseChunkEntityCount = reader.ReadInt32();
+
+        ExpectProperty(ref reader, "components");
+        var components = componentTypes.Resolve(ReadComponentTable(ref reader));
+        var restorer = new WorldRestorer(baseChunkSize, baseChunkEntityCount, components, dataLength);
+
+        try
+        {
+            ExpectProperty(ref reader, "recycled");
+            restorer.SetFreeIds(ReadPairs(ref reader));
+
+            ExpectProperty(ref reader, "archetypes");
+            var count = 0;
+            reader.ReadIsBeginArrayWithVerify();
+            while (!reader.ReadIsEndArrayWithSkipValueSeparator(ref count))
+            {
+                ReadArchetype(ref reader, restorer, resolver);
+            }
+
+            reader.ReadIsEndObjectWithVerify();
+            return restorer.Finish();
+        }
+        catch
+        {
+            World.Destroy(restorer.World);
+            throw;
+        }
+    }
+
+    /// <summary>
+    ///     Reads an archetype, the mirror of <see cref="WriteArchetype"/>.
+    /// </summary>
+    private static void ReadArchetype(ref JsonReader reader, WorldRestorer restorer, IJsonFormatterResolver resolver)
+    {
+        reader.ReadIsBeginObjectWithVerify();
+        ExpectProperty(ref reader, "components", true);
+        var positions = new List<int>();
         var count = 0;
-
-        // Read components
-        reader.ReadPropertyName();
-        reader.ReadIsBeginArray();
+        reader.ReadIsBeginArrayWithVerify();
         while (!reader.ReadIsEndArrayWithSkipValueSeparator(ref count))
         {
-            reader.ReadIsBeginObject();
-
-            // Read type
-            reader.ReadPropertyName();
-            var type = JsonSerializer.Deserialize<ComponentType>(ref reader);
-            reader.ReadIsValueSeparator();
-
-            reader.ReadPropertyName();
-            var cmp = JsonSerializer.NonGeneric.Deserialize(type.Type, ref reader, formatterResolver);
-            components[count - 1] = cmp;
-            reader.ReadIsEndObject();
+            positions.Add(reader.ReadInt32());
         }
 
-        // Creat the entity
-        var entity = EntityWorld.Create();
-        EntityWorld.AddRange(entity, components.AsSpan());
+        ExpectProperty(ref reader, "chunkCount");
+        var types = restorer.BeginArchetype(positions, reader.ReadInt32());
 
-        reader.ReadIsEndObject();
-        return entity;
+        ExpectProperty(ref reader, "chunks");
+        count = 0;
+        reader.ReadIsBeginArrayWithVerify();
+        while (!reader.ReadIsEndArrayWithSkipValueSeparator(ref count))
+        {
+            ReadChunk(ref reader, restorer, types, resolver);
+        }
+
+        reader.ReadIsEndObjectWithVerify();
+        restorer.EndArchetype();
     }
-}
-
-public partial class EntityFormatter : IJsonFormatter<Entity>
-{
 
     /// <summary>
-    ///     The <see cref="World.Id"/> all deserialized <see cref="Entity"/>s will belong to.
-    ///     <remarks>Due to the nature of deserialisation and changing world landscape we need to assign new WorldIds to the deserialized entities.</remarks>
+    ///     Reads a chunk, the mirror of <see cref="WriteChunk"/>.
     /// </summary>
-    internal int WorldId { get; set; }
-
-    /// <inheritdoc cref="IJsonFormatter{T}.Serialize"/>
-    public void Serialize(ref JsonWriter writer, Entity value, IJsonFormatterResolver formatterResolver)
+    private static void ReadChunk(ref JsonReader reader, WorldRestorer restorer, ComponentType[] types, IJsonFormatterResolver resolver)
     {
-        writer.WriteInt32(value.Id);
-        writer.WriteValueSeparator();
-        writer.WriteInt32(value.Version);
-    }
-
-    /// <inheritdoc cref="IJsonFormatter{T}.Deserialize"/>
-    public Entity Deserialize(ref JsonReader reader, IJsonFormatterResolver formatterResolver)
-    {
-        // Read id
-        var id = reader.ReadInt32();
-        reader.ReadIsValueSeparator();
-        var version = reader.ReadInt32();
-        return DangerousEntityExtensions.CreateEntityStruct(id, WorldId, version);
-    }
-}
-
-
-/// <summary>
-///     The <see cref="ArrayFormatter"/> class
-///     is a <see cref="IJsonFormatter{Array}"/> to (de)serialize <see cref="Array"/>s to or from json.
-/// </summary>
-public partial class ArrayFormatter : IJsonFormatter<Array>
-{
-    /// <inheritdoc cref="IJsonFormatter{T}.Serialize"/>
-    public void Serialize(ref JsonWriter writer, Array value, IJsonFormatterResolver formatterResolver)
-    {
-        var type = value.GetType().GetElementType();
-
-        // Write type and size
-        writer.WriteBeginObject();
-        writer.WritePropertyName("type");
-        JsonSerializer.Serialize(ref writer, type, formatterResolver);
-        writer.WriteValueSeparator();
-
-        writer.WritePropertyName("length");
-        writer.WriteUInt32((uint)value.Length);
-        writer.WriteValueSeparator();
-
-        // Write array
-        writer.WritePropertyName("items");
-        writer.WriteBeginArray();
-        for (var index = 0; index < value.Length; index++)
-        {
-            var obj = value.GetValue(index);
-            JsonSerializer.NonGeneric.Serialize(ref writer, obj, formatterResolver);
-            writer.WriteValueSeparator();
-        }
-        writer.AdvanceOffset(-1);
-        writer.WriteEndArray();
-        writer.WriteEndObject();
-    }
-
-    /// <inheritdoc cref="IJsonFormatter{T}.Deserialize"/>
-    public Array Deserialize(ref JsonReader reader, IJsonFormatterResolver formatterResolver)
-    {
-        // Write type and size
-        reader.ReadIsBeginObject();
-        reader.ReadPropertyName();
-        var type = JsonSerializer.Deserialize<Type>(ref reader, formatterResolver);
-        reader.ReadIsValueSeparator();
-
-        reader.ReadPropertyName();
-        var size = reader.ReadUInt32();
-        reader.ReadIsValueSeparator();
-
-        // Create array
-        var array = Array.CreateInstance(type, size);
-
-        // Read array
-        reader.ReadPropertyName();
-        reader.ReadIsBeginArray();
-        for (var index = 0; index < size; index++)
-        {
-            var obj = JsonSerializer.NonGeneric.Deserialize(type, ref reader, formatterResolver);
-            array.SetValue(obj, index);
-            reader.ReadIsValueSeparator();
-        }
-        reader.ReadIsEndArray();
-        reader.ReadIsEndObject();
-        return array;
-    }
-}
-
-/// <summary>
-///     The <see cref="JaggedArrayFormatter{T}"/> class
-///     (de)serializes a <see cref="JaggedArray{T}"/>.
-/// </summary>
-public partial class JaggedArrayFormatter<T> : IJsonFormatter<JaggedArray<T>>
-{
-    /// <inheritdoc cref="IJsonFormatter{T}.Serialize"/>
-    public void Serialize(ref JsonWriter writer, JaggedArray<T> value, IJsonFormatterResolver formatterResolver)
-    {
-        writer.WriteBeginObject();
-
-        // Write length/capacity and items
-        writer.WritePropertyName("capacity");
-        writer.WriteInt32(value.Capacity);
-        writer.WriteValueSeparator();
-
-        // Write items
-        writer.WritePropertyName("items");
-        writer.WriteBeginArray();
-
-        for (var index = 0; index < value.Capacity; index++)
-        {
-            var item = value[index];
-            JsonSerializer.Serialize(ref writer, item, formatterResolver);
-            writer.WriteValueSeparator();
-        }
-
-        // Cut last value seperator
-        if (value.Capacity > 0)
-        {
-            writer.AdvanceOffset(-1);
-        }
-        writer.WriteEndArray();
-        writer.WriteEndObject();
-    }
-
-    /// <inheritdoc cref="IJsonFormatter{T}.Deserialize"/>
-    public JaggedArray<T> Deserialize(ref JsonReader reader, IJsonFormatterResolver formatterResolver)
-    {
-        reader.ReadIsBeginObject();
-
-        // Read capacity;
-        reader.ReadPropertyName();
+        reader.ReadIsBeginObjectWithVerify();
+        ExpectProperty(ref reader, "capacity", true);
         var capacity = reader.ReadInt32();
-        reader.ReadIsValueSeparator();
+        ExpectProperty(ref reader, "entities");
+        var entities = ReadPairs(ref reader);
 
-        // Read items
-        var jaggedArray = new JaggedArray<T>(CpuL1CacheSize / Unsafe.SizeOf<T>(), _filler,capacity);
-        reader.ReadPropertyName();
-        reader.ReadIsBeginArray();
-        for (var index = 0; index < capacity; index++)
+        var chunk = restorer.CreateChunk(entities.Count, capacity);
+        for (var index = 0; index < entities.Count; index++)
         {
-            var item = JsonSerializer.Deserialize<T>(ref reader, formatterResolver);
-            jaggedArray.Add(index, item);
-            reader.ReadIsValueSeparator();
+            chunk.Entities[index] = DangerousEntityExtensions.CreateEntityStruct(entities[index].Id, 0, entities[index].Version);
         }
-        reader.ReadIsEndArray();
-        reader.ReadIsEndObject();
 
-        return jaggedArray;
-    }
-}
+        ExpectProperty(ref reader, "data");
+        reader.ReadIsBeginArrayWithVerify();
+        for (var index = 0; index < types.Length; index++)
+        {
+            ReadItemSeparator(ref reader, index);
+            ComponentCodec.For(types[index].Type).ReadJson(ref reader, chunk.GetArray(types[index]), entities.Count, resolver);
+        }
 
-/// <summary>
-///     The <see cref="ComponentTypeFormatter"/> class
-///     is a <see cref="IJsonFormatter{ComponentType}"/> to (de)serialize <see cref="ComponentType"/>s to or from json.
-/// </summary>
-public partial class ComponentTypeFormatter : IJsonFormatter<ComponentType>
-{
-    /// <inheritdoc cref="IJsonFormatter{T}.Serialize"/>
-    public void Serialize(ref JsonWriter writer, ComponentType value, IJsonFormatterResolver formatterResolver)
-    {
-        writer.WriteBeginObject();
-
-        // Write id
-        writer.WritePropertyName("id");
-        writer.WriteUInt32((uint)value.Id);
-        writer.WriteValueSeparator();
-
-        // Write bytesize
-        writer.WritePropertyName("byteSize");
-        writer.WriteUInt32((uint)value.ByteSize);
-
-        writer.WriteEndObject();
+        reader.ReadIsEndArrayWithVerify();
+        reader.ReadIsEndObjectWithVerify();
+        restorer.AddChunk(chunk, entities.Count);
     }
 
-    /// <inheritdoc cref="IJsonFormatter{T}.Deserialize"/>
-    public ComponentType Deserialize(ref JsonReader reader, IJsonFormatterResolver formatterResolver)
+    /// <summary>
+    ///     Writes a single entity as UTF-8 text: the table of its component types and one value for each.
+    /// </summary>
+    /// <param name="world">The <see cref="World"/>.</param>
+    /// <param name="entity">The <see cref="Entity"/>.</param>
+    /// <param name="resolver">The <see cref="IJsonFormatterResolver"/> that finds the formatters of the components.</param>
+    /// <exception cref="ArgumentException">If the entity does not exist in the world.</exception>
+    public static byte[] WriteEntity(World world, Entity entity, IJsonFormatterResolver resolver)
     {
-        reader.ReadIsBeginObject();
+        var types = EntityComponents.Of(world, entity);
+        var writer = new JsonWriter();
 
-        reader.ReadPropertyName();
-        var id = reader.ReadUInt32();
-        reader.ReadIsValueSeparator();
+        WriteHeader(ref writer, EntityFormat);
+        WriteProperty(ref writer, "components");
+        WriteComponentTable(ref writer, ComponentTypes.Describe(types));
 
-        reader.ReadPropertyName();
-        var bytesize = reader.ReadUInt32();
-        reader.ReadIsValueSeparator();
-
-        reader.ReadIsEndObject();
-
-        return new ComponentType((int)id, (int)bytesize);
-    }
-}
-
-/// <summary>
-///     The <see cref="ComponentTypeFormatter"/> class
-///     is a <see cref="IJsonFormatter{ComponentType}"/> to (de)serialize <see cref="Signature"/>s to or from json.
-/// </summary>
-public partial class SignatureFormatter : IJsonFormatter<Signature>
-{
-    /// <inheritdoc cref="IJsonFormatter{T}.Serialize"/>
-    public void Serialize(ref JsonWriter writer, Signature value, IJsonFormatterResolver formatterResolver)
-    {
-        var componentTypeFormatter = formatterResolver.GetFormatter<ComponentType>() as ComponentTypeFormatter;
-
-        writer.WriteBeginObject();
-
-        // write Count
-        writer.WritePropertyName("count");
-        writer.WriteUInt32((uint)value.Count);
-        writer.WriteValueSeparator();
-        
-        // Write components
-        writer.WritePropertyName("components");
+        WriteProperty(ref writer, "data");
         writer.WriteBeginArray();
-        
-        foreach (var type in value.Components)
+        for (var index = 0; index < types.Length; index++)
         {
-            componentTypeFormatter!.Serialize(ref writer, type, formatterResolver);
-            writer.WriteValueSeparator();
+            WriteItemSeparator(ref writer, index);
+            ComponentCodec.For(types[index].Type).WriteJson(EntityComponents.ValueOf(world, entity, types[index]), 1, ref writer, resolver);
         }
-        
-        // Cut last value seperator
-        if (value.Count > 0)
-        {
-            writer.AdvanceOffset(-1);
-        }
-        
+
         writer.WriteEndArray();
         writer.WriteEndObject();
+        return writer.ToUtf8ByteArray();
     }
 
-    /// <inheritdoc cref="IJsonFormatter{T}.Deserialize"/>
-    public Signature Deserialize(ref JsonReader reader, IJsonFormatterResolver formatterResolver)
+    /// <summary>
+    ///     Reads a single entity and creates it in a world. It gets a new id.
+    /// </summary>
+    /// <param name="reader">The <see cref="JsonReader"/>.</param>
+    /// <param name="world">The <see cref="World"/>.</param>
+    /// <param name="componentTypes">The <see cref="ComponentTypes"/> that find the components by name.</param>
+    /// <param name="resolver">The <see cref="IJsonFormatterResolver"/> that finds the formatters of the components.</param>
+    /// <exception cref="PersistenceException">If the data can not be read.</exception>
+    public static Entity ReadEntity(ref JsonReader reader, World world, ComponentTypes componentTypes, IJsonFormatterResolver resolver)
     {
-        var componentTypeFormatter = formatterResolver.GetFormatter<ComponentType>() as ComponentTypeFormatter;
-        
-        reader.ReadIsBeginObject();
-        reader.ReadPropertyName();
-        
-        // Read count
-        var count = (int)reader.ReadUInt32();
-        reader.ReadIsValueSeparator();
-        
-        // Read types
-        reader.ReadPropertyName();
-        reader.ReadIsBeginArray();
-        
-        var componentTypes = new ComponentType[count];
-        count = 0;
-        while (!reader.ReadIsEndArrayWithSkipValueSeparator(ref count))
+        ReadHeader(ref reader, EntityFormat);
+
+        ExpectProperty(ref reader, "components");
+        var types = componentTypes.Resolve(ReadComponentTable(ref reader));
+        var values = types.Select(type => Array.CreateInstance(type.Type, 1)).ToArray();
+
+        ExpectProperty(ref reader, "data");
+        reader.ReadIsBeginArrayWithVerify();
+        for (var index = 0; index < types.Length; index++)
         {
-            var archetype = componentTypeFormatter!.Deserialize(ref reader, formatterResolver);
-            componentTypes[count - 1] = (archetype);
+            ReadItemSeparator(ref reader, index);
+            ComponentCodec.For(types[index].Type).ReadJson(ref reader, values[index], 1, resolver);
         }
 
-        // Set archetypes
-        reader.ReadIsEndObject();
-        return new Signature(componentTypes);
+        reader.ReadIsEndArrayWithVerify();
+        reader.ReadIsEndObjectWithVerify();
+        return EntityComponents.Create(world, types, values);
     }
-}
 
-/// <summary>
-///     The <see cref="ComponentTypeFormatter"/> class
-///     is a <see cref="IJsonFormatter{ComponentType}"/> to (de)serialize <see cref="ComponentType"/>s to or from json.
-/// </summary>
-public partial class EntitySlotFormatter : IJsonFormatter<EntityData>
-{
-    /// <inheritdoc cref="IJsonFormatter{T}.Serialize"/>
-    public void Serialize(ref JsonWriter writer, EntityData value, IJsonFormatterResolver options)
+    /// <summary>
+    ///     Starts the object of the data and writes its format and version, see <see cref="ReadHeader"/>.
+    /// </summary>
+    private static void WriteHeader(ref JsonWriter writer, string format)
     {
         writer.WriteBeginObject();
-        
-        // Write chunk index
-        writer.WritePropertyName("chunkIndex");
-        writer.WriteUInt32((uint)value.Slot.ChunkIndex);
-        writer.WriteValueSeparator();
-
-        // Write entity index
-        writer.WritePropertyName("index");
-        writer.WriteUInt32((uint)value.Slot.Index);
-        
-        writer.WriteEndObject();
+        WriteProperty(ref writer, "format", true);
+        writer.WriteString(format);
+        WriteProperty(ref writer, "version");
+        writer.WriteInt32(Version);
     }
 
-    /// <inheritdoc cref="IJsonFormatter{T}.Deserialize"/>
-    public EntityData Deserialize(ref JsonReader reader, IJsonFormatterResolver options)
+    /// <summary>
+    ///     Starts reading the object of the data and checks its format and version.
+    /// </summary>
+    /// <exception cref="PersistenceException">If the data is of another format or version.</exception>
+    private static void ReadHeader(ref JsonReader reader, string expectedFormat)
     {
-        reader.ReadIsBeginObject();
+        reader.ReadIsBeginObjectWithVerify();
+        ExpectProperty(ref reader, "format", true);
+        var format = reader.ReadString();
+        ExpectProperty(ref reader, "version");
+        var version = reader.ReadInt32();
 
-        // Read chunk index
-        reader.ReadPropertyName();
-        var chunkIndex = reader.ReadUInt32();
-        reader.ReadIsValueSeparator();
-        
-        // Read entity index
-        reader.ReadPropertyName();
-        var entityIndex = reader.ReadUInt32();
-
-        reader.ReadIsEndObject();
-        return new EntityData(null!, new Slot((int)entityIndex, (int)chunkIndex), 0);
-    }
-}
-
-/// <summary>
-///     The <see cref="WorldFormatter"/> class
-///     is a <see cref="IJsonFormatter{World}"/> to (de)serialize <see cref="World"/>s to or from json.
-/// </summary>
-public partial class WorldFormatter : IJsonFormatter<World>
-{
-    /// <inheritdoc cref="IJsonFormatter{T}.Serialize"/>
-    public void Serialize(ref JsonWriter writer, World value, IJsonFormatterResolver formatterResolver)
-    {
-        //var archetypeFormatter = formatterResolver.GetFormatter<Archetype>();
-        //var versionsFormatter = formatterResolver.GetFormatter<int[][]>();
-        //var slotFormatter = formatterResolver.GetFormatter<(int,int)[][]>();
-
-        writer.WriteBeginObject();
-
-        // Write meta data
-        writer.WritePropertyName("baseChunkSize");
-        writer.WriteUInt32((uint)value.BaseChunkSize);
-        writer.WriteValueSeparator();
-        
-        writer.WritePropertyName("baseChunkEntityCount");
-        writer.WriteUInt32((uint)value.BaseChunkEntityCount);
-        writer.WriteValueSeparator();
-        
-        // Write slots
-        writer.WritePropertyName("slots");
-        JsonSerializer.Serialize(ref writer, value.GetEntityDataArray(), formatterResolver);
-        writer.WriteValueSeparator();
-
-        //Write recycled entity ids
-        writer.WritePropertyName("recycledEntityIDs");
-        writer.WriteBeginArray();
-        var recycledEntityIDs = value.GetRecycledEntityIds();
-        foreach (var recycledId in recycledEntityIDs)
+        if (format != expectedFormat)
         {
+            throw new PersistenceException(format == WorldFormat || format == EntityFormat
+                ? $"The data holds {(format == WorldFormat ? "a world" : "a single entity")}, not {(expectedFormat == WorldFormat ? "a world" : "a single entity")}."
+                : "This is not JSON of Arch.Persistence. Was it saved with an older version of Arch.Persistence? The format changed and old files can not be read.");
+        }
+
+        if (version > Version)
+        {
+            throw new PersistenceException($"The data was written in version {version} of the format, this program reads up to {Version}. Update Arch.Persistence to read it.");
+        }
+    }
+
+    /// <summary>
+    ///     Writes the table of component types that the data refers to.
+    /// </summary>
+    private static void WriteComponentTable(ref JsonWriter writer, ComponentEntry[] entries)
+    {
+        writer.WriteBeginArray();
+        for (var index = 0; index < entries.Length; index++)
+        {
+            WriteItemSeparator(ref writer, index);
             writer.WriteBeginObject();
-            writer.WritePropertyName("id");
-            writer.WriteInt32(recycledId.Item1);
-            writer.WriteValueSeparator();
-            writer.WritePropertyName("version");
-            writer.WriteInt32(recycledId.Item2);
+            WriteProperty(ref writer, "type", true);
+            writer.WriteString(entries[index].TypeName);
+            WriteProperty(ref writer, "assembly");
+            writer.WriteString(entries[index].AssemblyName);
+            WriteProperty(ref writer, "size");
+            writer.WriteInt32(entries[index].ByteSize);
             writer.WriteEndObject();
+        }
 
-            writer.WriteValueSeparator();
-        }
-        // Cut last value seperator
-        if (recycledEntityIDs.Count > 0)
-        {
-            writer.AdvanceOffset(-1);
-        }
         writer.WriteEndArray();
-
-        writer.WriteValueSeparator();
-
-        //Write archetypes
-        writer.WritePropertyName("archetypes");
-        writer.WriteBeginArray();
-        foreach (var archetype in value)
-        {
-            JsonSerializer.Serialize(ref writer, archetype, formatterResolver);
-            writer.WriteValueSeparator();
-        }
-
-        // Cut last value seperator
-        if (value.Archetypes.Count > 0)
-        {
-            writer.AdvanceOffset(-1);
-        }
-        writer.WriteEndArray();
-        writer.WriteEndObject();
     }
 
-    /// <inheritdoc cref="IJsonFormatter{T}.Deserialize"/>
-    public World Deserialize(ref JsonReader reader, IJsonFormatterResolver formatterResolver)
+    /// <summary>
+    ///     Reads the table of component types that the data refers to.
+    /// </summary>
+    private static ComponentEntry[] ReadComponentTable(ref JsonReader reader)
     {
-        // Create world and setup formatter
-        var archetypeFormatter = formatterResolver.GetFormatter<Archetype>() as ArchetypeFormatter;
-        var entityFormatter = formatterResolver.GetFormatter<Entity>() as EntityFormatter;
-
-        reader.ReadIsBeginObject();
-
-        // Read meta data
-        reader.ReadPropertyName();
-        var baseChunkSize = reader.ReadUInt32();
-        reader.ReadIsValueSeparator();
-        
-        reader.ReadPropertyName();
-        var baseChunkEntityCount = reader.ReadUInt32();
-        reader.ReadIsValueSeparator();
-        
-        // Construct world
-        var world = World.Create(chunkSizeInBytes: (int)baseChunkSize, minimumAmountOfEntitiesPerChunk: (int)baseChunkEntityCount);
-        entityFormatter!.WorldId = world.Id;
-        archetypeFormatter!.World = world;
-        
-        // Read slots
-        reader.ReadPropertyName();
-        var slots = JsonSerializer.Deserialize<JaggedArray<EntityData>>(ref reader, formatterResolver);
-        reader.ReadIsValueSeparator();
-
-        // Read recycled ids
+        var entries = new List<ComponentEntry>();
         var count = 0;
-        List<(int, int)> recycledIds = new();
 
-        reader.ReadPropertyName();
-        reader.ReadIsBeginArray();
-
+        reader.ReadIsBeginArrayWithVerify();
         while (!reader.ReadIsEndArrayWithSkipValueSeparator(ref count))
         {
-            reader.ReadIsBeginObject();
-            reader.ReadPropertyName();
+            reader.ReadIsBeginObjectWithVerify();
+            ExpectProperty(ref reader, "type", true);
+            var type = reader.ReadString();
+            ExpectProperty(ref reader, "assembly");
+            var assembly = reader.ReadString();
+            ExpectProperty(ref reader, "size");
+            var size = reader.ReadInt32();
+            reader.ReadIsEndObjectWithVerify();
+
+            entries.Add(new ComponentEntry(type, assembly, size));
+        }
+
+        return entries.ToArray();
+    }
+
+    /// <summary>
+    ///     Writes an id and a version as an array of two numbers.
+    /// </summary>
+    private static void WritePair(ref JsonWriter writer, int id, int version)
+    {
+        writer.WriteBeginArray();
+        writer.WriteInt32(id);
+        writer.WriteValueSeparator();
+        writer.WriteInt32(version);
+        writer.WriteEndArray();
+    }
+
+    /// <summary>
+    ///     Reads an array of pairs of an id and a version, see <see cref="WritePair"/>.
+    /// </summary>
+    private static List<(int Id, int Version)> ReadPairs(ref JsonReader reader)
+    {
+        var pairs = new List<(int Id, int Version)>();
+        var count = 0;
+
+        reader.ReadIsBeginArrayWithVerify();
+        while (!reader.ReadIsEndArrayWithSkipValueSeparator(ref count))
+        {
+            reader.ReadIsBeginArrayWithVerify();
             var id = reader.ReadInt32();
-            reader.ReadIsValueSeparator();
-            reader.ReadPropertyName();
-            var value = reader.ReadInt32();
-            reader.ReadIsEndObject();
+            reader.ReadIsValueSeparatorWithVerify();
+            var version = reader.ReadInt32();
+            reader.ReadIsEndArrayWithVerify();
 
-            (int, int) recycledId = new(id, value);
-
-            recycledIds.Add(recycledId);
+            pairs.Add((id, version));
         }
 
-        reader.ReadIsValueSeparator();
-        
-        // Forward values to the world
-        world.SetRecycledEntityIds(recycledIds);
-        world.SetEntityDataArray(slots);
-        world.EnsureCapacity(slots.Capacity);
-
-        // Read archetypes
-        count = 0;
-        List<Archetype> archetypes = new();
-        reader.ReadPropertyName();
-        reader.ReadIsBeginArray();
-        while (!reader.ReadIsEndArrayWithSkipValueSeparator(ref count))
-        {
-            var archetype = archetypeFormatter.Deserialize(ref reader, formatterResolver);
-            archetypes.Add(archetype);
-        }
-
-        // Set archetypes
-        world.SetArchetypes(archetypes);
-        reader.ReadIsEndObject();
-        return world;
+        return pairs;
     }
-}
-
-/// <summary>
-///     The <see cref="ArchetypeFormatter"/> class
-///     is a <see cref="IJsonFormatter{Archetype}"/> to (de)serialize <see cref="Archetype"/>s to or from json.
-/// </summary>
-public partial class ArchetypeFormatter : IJsonFormatter<Archetype>
-{
 
     /// <summary>
-    ///     The <see cref="World"/> which is being used by this formatter during serialisation/deserialisation. 
+    ///     Writes the name of a property, and the separator that goes before it unless it is the first of its object.
     /// </summary>
-    internal World World { get; set; } = null!;
-
-    /// <inheritdoc cref="IJsonFormatter{T}.Serialize"/>
-    public void Serialize(ref JsonWriter writer, Archetype value, IJsonFormatterResolver formatterResolver)
+    private static void WriteProperty(ref JsonWriter writer, string name, bool first = false)
     {
-        // Setup formatters
-        var types = value.Signature;
-        var chunks = value.Chunks;
-        var chunkFormatter = formatterResolver.GetFormatter<Chunk>() as ChunkFormatter;
-        chunkFormatter!.Signature = types;
-
-        writer.WriteBeginObject();
-
-        // Write type array
-        writer.WritePropertyName("types");
-        JsonSerializer.Serialize(ref writer, types, formatterResolver);
-        writer.WriteValueSeparator();
-
-        // Write lookup array
-        writer.WritePropertyName("lookup");
-        JsonSerializer.Serialize(ref writer, value.GetLookupArray(), formatterResolver);
-        writer.WriteValueSeparator();
-
-        // Write chunk size
-        writer.WritePropertyName("chunkCount");
-        writer.WriteUInt32((uint)value.ChunkCount);
-        writer.WriteValueSeparator();
-
-        // Write chunks 
-        writer.WritePropertyName("chunks");
-        writer.WriteBeginArray();
-        for (var index = 0; index < value.ChunkCount; index++)
+        if (!first)
         {
-            ref var chunk = ref chunks[index];
-            chunkFormatter.Serialize(ref writer, chunk, formatterResolver);
             writer.WriteValueSeparator();
         }
 
-        // Trim last value separator
-        if (value.ChunkCount > 0)
-        {
-            writer.AdvanceOffset(-1);
-        }
-
-        writer.WriteEndArray();
-        writer.WriteEndObject();
+        writer.WritePropertyName(name);
     }
 
-    /// <inheritdoc cref="IJsonFormatter{T}.Deserialize"/>
-    public Archetype Deserialize(ref JsonReader reader, IJsonFormatterResolver formatterResolver)
+    /// <summary>
+    ///     Reads the name of the next property of an object and checks that it is the one expected. The writers of the format always write the same order.
+    /// </summary>
+    private static void ExpectProperty(ref JsonReader reader, string name, bool first = false)
     {
-        var chunkFormatter = formatterResolver.GetFormatter<Chunk>() as ChunkFormatter;
-
-        reader.ReadIsBeginObject();
-
-        // Types
-        reader.ReadPropertyName();
-        var types = JsonSerializer.Deserialize<Signature>(ref reader, formatterResolver);
-        reader.ReadIsValueSeparator();
-
-        // Archetype lookup array
-        reader.ReadPropertyName();
-        var lookupArray = JsonSerializer.Deserialize<int[]>(ref reader, formatterResolver);
-        reader.ReadIsValueSeparator();
-
-        // Archetype chunk size and list
-        reader.ReadPropertyName();
-        var chunkCount = reader.ReadUInt32();
-        reader.ReadIsValueSeparator();
-
-        // Create archetype
-        var chunks = new List<Chunk>((int)chunkCount);
-        var archetype = DangerousArchetypeExtensions.CreateArchetype(World.BaseChunkSize, World.BaseChunkEntityCount, types);
-        archetype.Chunks.Clear(true);
-        archetype.SetCount((int)chunkCount - 1);
-
-        // Pass types and lookup array to the chunk formatter for saving performance and memory
-        chunkFormatter!.World = World;
-        chunkFormatter.Archetype = archetype;
-        chunkFormatter.Signature = types;
-        chunkFormatter.LookupArray = lookupArray;
-
-        // Deserialise each chunk and put it into the archetype. 
-        reader.ReadPropertyName();
-        reader.ReadIsBeginArray();
-
-        var entities = 0;
-        for (var index = 0; index < chunkCount; index++)
+        if (!first)
         {
-            var chunk = chunkFormatter.Deserialize(ref reader, formatterResolver);
-            chunks.Add(chunk);
-            entities += chunk.Count;
-            reader.ReadIsValueSeparator();
+            reader.ReadIsValueSeparatorWithVerify();
         }
-        
-        archetype.SetChunks(chunks);
-        archetype.SetEntities(entities);
 
-        reader.ReadIsEndArray();
-        reader.ReadIsEndObject();
-        return archetype;
-    }
-}
-
-/// <summary>
-///     The <see cref="ChunkFormatter"/> class
-///     is a <see cref="IJsonFormatter{Chunk}"/> to (de)serialize <see cref="Chunk"/>s to or from json.
-/// </summary>
-public partial class ChunkFormatter : IJsonFormatter<Chunk>
-{
-
-    /// <summary>
-    ///     The <see cref="Archetype"/> the current (de)serialized <see cref="Chunk"/> belongs to.
-    ///     Since chunks do not know this, we need to pass this information along it. 
-    /// </summary>
-    internal World World { get; set; } = null!;
-
-    /// <summary>
-    ///     The <see cref="Archetype"/> the current (de)serialized <see cref="Chunk"/> belongs to.
-    ///     Since chunks do not know this, we need to pass this information along it. 
-    /// </summary>
-    internal Archetype Archetype { get; set; } = null!;
-
-    /// <summary>
-    ///     The types used in the <see cref="Chunk"/> in each <see cref="Chunk"/> (de)serialized by this formatter.
-    ///     <remarks>Since <see cref="Chunk"/> does not have a reference to them and its controlled by its <see cref="Archetype"/>.</remarks>
-    /// </summary>
-    internal Signature Signature { get; set; } = Signature.Null;
-
-    /// <summary>
-    ///     The lookup array used by each <see cref="Chunk"/> (de)serialized by this formatter.
-    ///     <remarks>Since <see cref="Chunk"/> does not have a reference to them and its controlled by its <see cref="Archetype"/>.</remarks>
-    /// </summary>
-    internal int[] LookupArray { get; set; } = Array.Empty<int>();
-
-    /// <inheritdoc cref="IJsonFormatter{T}.Serialize"/>
-    public void Serialize(ref JsonWriter writer, Chunk value, IJsonFormatterResolver formatterResolver)
-    {
-        writer.WriteBeginObject();
-
-        // Write size
-        writer.WritePropertyName("count");
-        writer.WriteUInt32((uint)value.Count);
-        writer.WriteValueSeparator();
-
-        // Write capacity
-        writer.WritePropertyName("capacity");
-        writer.WriteUInt32((uint)value.Capacity);
-        writer.WriteValueSeparator();
-
-        // Write entitys
-        writer.WritePropertyName("entities");
-        JsonSerializer.NonGeneric.Serialize(ref writer, value.Entities, formatterResolver);
-        writer.WriteValueSeparator();
-
-        // Persist arrays as an array...
-        writer.WritePropertyName("arrays");
-        writer.WriteBeginArray();
-        foreach(var type in Signature.Components)
+        var found = reader.ReadPropertyName();
+        if (found != name)
         {
-            // Write array itself
-            var array = value.GetArray(type);
-            JsonSerializer.Serialize(ref writer, array, formatterResolver);
+            throw new PersistenceException($"The data is damaged or from another format: expected '{name}', found '{found}'.");
+        }
+    }
+
+    /// <summary>
+    ///     Writes the separator that goes before an item of an array unless it is the first.
+    /// </summary>
+    private static void WriteItemSeparator(ref JsonWriter writer, int index)
+    {
+        if (index > 0)
+        {
             writer.WriteValueSeparator();
         }
-
-        // Remove trailing 
-        if (Signature.Count > 0)
-        {
-            writer.AdvanceOffset(-1);
-        }
-
-        writer.WriteEndArray();
-        writer.WriteEndObject();
     }
 
-    /// <inheritdoc cref="IJsonFormatter{T}.Deserialize"/>
-    public Chunk Deserialize(ref JsonReader reader, IJsonFormatterResolver formatterResolver)
+    /// <summary>
+    ///     Reads the separator that goes before an item of an array unless it is the first.
+    /// </summary>
+    private static void ReadItemSeparator(ref JsonReader reader, int index)
     {
-        reader.ReadIsBeginObject();
-
-        // Read chunk size
-        reader.ReadPropertyName();
-        var size = reader.ReadUInt32();
-        reader.ReadIsValueSeparator();
-
-        // Read chunk size
-        reader.ReadPropertyName();
-        var capacity = reader.ReadUInt32();
-        reader.ReadIsValueSeparator();
-
-        // Read entities
-        reader.ReadPropertyName();
-        var entities = JsonSerializer.Deserialize<Entity[]>(ref reader, formatterResolver);
-        reader.ReadIsValueSeparator();
-
-        // Create chunk
-        var chunk = DangerousChunkExtensions.CreateChunk((int)capacity, LookupArray, Signature);
-        entities.CopyTo(chunk.Entities, 0);
-        chunk.SetSize((int)size);
-
-        // Updating World.EntityInfoStorage to their new archetype
-        for (var index = 0; index < size; index++)
+        if (index > 0)
         {
-            ref var entity = ref chunk.Entity(index);
-            entity = DangerousEntityExtensions.CreateEntityStruct(entity.Id, World.Id, entity.Version);
-            World.SetArchetype(entity, Archetype);
+            reader.ReadIsValueSeparatorWithVerify();
         }
-
-        // Persist arrays as an array...
-        reader.ReadPropertyName();
-        reader.ReadIsBeginArray();
-        foreach(var type in Signature)
-        {
-            // Read array of the type
-            var array = JsonSerializer.Deserialize<Array>(ref reader, formatterResolver);
-            var chunkArray = chunk.GetArray(array.GetType().GetElementType()!);
-            Array.Copy(array, chunkArray, (int)size);
-            reader.ReadIsValueSeparator();
-        }
-
-        reader.ReadIsEndArray();
-        reader.ReadIsEndObject();
-        return chunk;
     }
 }
-
-

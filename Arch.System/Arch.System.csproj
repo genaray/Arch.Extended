@@ -1,8 +1,11 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
+    <Import Project="..\build\ArchReference.props" />
+
     <PropertyGroup>
         <TargetFrameworks>net7.0; net6.0; netstandard2.1</TargetFrameworks>
         <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
 
         <GenerateDocumentationFile>true</GenerateDocumentationFile>
         <DocumentationFile>bin\$(Configuration)\$(TargetFramework)\$(AssemblyName).xml</DocumentationFile>
@@ -11,11 +14,11 @@
 
         <PackageId>Arch.System</PackageId>
         <Title>Arch.System</Title>
-        <Version>1.1.0</Version>
+        <Version>1.2.0</Version>
         <Authors>genaray</Authors>
         <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
         <Description>A systems framework for arch.</Description>
-        <PackageReleaseNotes>Made group extendible. </PackageReleaseNotes>
+        <PackageReleaseNotes>Fixed Group.Get for nested groups, systems added after Initialize are initialized, Dispose disposes all systems. New: system ordering (Group.Order, UpdateAfter, UpdateBefore), enabling and disabling systems, ISystemObserver, ParallelGroup, FixedStepGroup, CommandBufferSystem and query phases. Now references Arch 3.0.0, ParallelGroup runs on its job scheduler.</PackageReleaseNotes>
         <PackageTags>c#;.net;.net6;.net7;ecs;game;entity;gamedev; game-development; game-engine; entity-component-system; arch;</PackageTags>
 
         <PackageProjectUrl>https://github.com/genaray/Arch.Extended</PackageProjectUrl>

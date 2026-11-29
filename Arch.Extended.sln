@@ -29,6 +29,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Arch.AOT.SourceGenerator", 
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Arch.Persistence.Tests", "Arch.Persistence.Tests\Arch.Persistence.Tests.csproj", "{15E851C2-ACD6-4626-A7E4-46AA4CCD3BD5}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Arch.System.Tests", "Arch.System.Tests\Arch.System.Tests.csproj", "{E138CEA4-C8C4-4F2B-9C04-48989493C36A}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Arch.Extended.Benchmarks", "Arch.Extended.Benchmarks\Arch.Extended.Benchmarks.csproj", "{D2A79126-FE20-4A5F-9723-FB42AD49C574}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -87,6 +91,14 @@ Global
 		{15E851C2-ACD6-4626-A7E4-46AA4CCD3BD5}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{15E851C2-ACD6-4626-A7E4-46AA4CCD3BD5}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{15E851C2-ACD6-4626-A7E4-46AA4CCD3BD5}.Release|Any CPU.Build.0 = Release|Any CPU
+		{E138CEA4-C8C4-4F2B-9C04-48989493C36A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E138CEA4-C8C4-4F2B-9C04-48989493C36A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E138CEA4-C8C4-4F2B-9C04-48989493C36A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E138CEA4-C8C4-4F2B-9C04-48989493C36A}.Release|Any CPU.Build.0 = Release|Any CPU
+		{D2A79126-FE20-4A5F-9723-FB42AD49C574}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D2A79126-FE20-4A5F-9723-FB42AD49C574}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D2A79126-FE20-4A5F-9723-FB42AD49C574}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{D2A79126-FE20-4A5F-9723-FB42AD49C574}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

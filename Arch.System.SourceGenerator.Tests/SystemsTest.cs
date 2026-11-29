@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Arch.Core;
 using NUnit.Framework;
 
@@ -57,5 +57,65 @@ internal sealed class SystemsTest
     public void GeneratedUpdateCompilation()
     {
         TestSystem<GeneratedUpdateSystem>();
+    }
+
+    [Test]
+    public void PhaseCompilation()
+    {
+        TestSystem<PhaseSystem>();
+    }
+
+    [Test]
+    public void DerivedPhaseCompilation()
+    {
+        TestSystem<DerivedPhaseSystem>();
+    }
+
+    [Test]
+    public void ManualUpdateCompilation()
+    {
+        TestSystem<ManualUpdateSystem>();
+    }
+
+    [Test]
+    public void StructureCompilation()
+    {
+        TestSystem<StructureSystem>();
+    }
+
+    [Test]
+    public void AccessCompilation()
+    {
+        TestSystem<AccessSystem>();
+    }
+
+    [Test]
+    public void DerivedAccessCompilation()
+    {
+        TestSystem<DerivedAccessSystem>();
+    }
+
+    [Test]
+    public void WorldAccessCompilation()
+    {
+        TestSystem<WorldAccessSystem>();
+    }
+
+    [Test]
+    public void HandWrittenAccessCompilation()
+    {
+        TestSystem<HandWrittenAccessSystem>();
+    }
+
+    [Test]
+    public void BufferCompilation()
+    {
+        TestSystem<BufferSystem>();
+    }
+
+    [Test]
+    public void ParallelCompilation()
+    {
+        TestSystem<ParallelSystem>();
     }
 }

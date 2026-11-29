@@ -48,54 +48,16 @@ internal class ConcurrencyTest
         }
         """;
 
-    private static CSharpCompilation CreateCompilation(string source, string assemblyName)
-    {
-        var syntaxTree = CSharpSyntaxTree.ParseText(source, CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Latest));
-
-        var baseAssemblyPath = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
-        var systemAssemblies = Directory.GetFiles(baseAssemblyPath)
-            .Where(x => !x.EndsWith("Native.dll"))
-            .Where(x =>
-            {
-                var filename = Path.GetFileName(x);
-                return filename.StartsWith("System") || filename is "mscorlib.dll" or "netstandard.dll";
-            });
-
-        var references = new List<string>
-        {
-            typeof(Arch.Core.World).Assembly.Location,
-            typeof(QueryAttribute).Assembly.Location,
-            typeof(CommunityToolkit.HighPerformance.ArrayExtensions).Assembly.Location
-        };
-        references.AddRange(systemAssemblies);
-
-        return CSharpCompilation.Create(assemblyName, new[] { syntaxTree },
-            references.Select(r => MetadataReference.CreateFromFile(r)),
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-    }
-
-    private static (ImmutableArray<Diagnostic> diagnostics, ImmutableArray<Diagnostic> errors) RunGenerator(CSharpCompilation compilation)
-    {
-        GeneratorDriver driver = CSharpGeneratorDriver.Create(new QueryGenerator());
-        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics);
-
-        var errors = outputCompilation.GetDiagnostics()
-            .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .ToImmutableArray();
-
-        return (diagnostics, errors);
-    }
-
     /// <summary>
-    ///     Runs multiple QueryGenerator instances concurrently to reproduce the race condition
-    ///     caused by the static _classToMethods field.
+    ///     Runs multiple QueryGenerator instances concurrently to reproduce the race conditions
+    ///     a generator causes if it keeps its state in static fields.
     /// </summary>
     [Test]
     [Repeat(10)]
     public void ConcurrentGeneratorRuns_ShouldNotThrow()
     {
-        var compilationA = CreateCompilation(SystemSourceA, "TestAssemblyA");
-        var compilationB = CreateCompilation(SystemSourceB, "TestAssemblyB");
+        var compilationA = GeneratorHarness.CreateCompilation(SystemSourceA, "TestAssemblyA");
+        var compilationB = GeneratorHarness.CreateCompilation(SystemSourceB, "TestAssemblyB");
 
         var exceptions = new global::System.Collections.Concurrent.ConcurrentBag<Exception>();
 
@@ -104,13 +66,13 @@ internal class ConcurrencyTest
             try
             {
                 var compilation = i % 2 == 0 ? compilationA : compilationB;
-                var (diagnostics, errors) = RunGenerator(compilation);
+                var result = GeneratorHarness.Run(compilation);
 
                 // Each run should produce zero generator diagnostics and zero compilation errors
-                Assert.That(diagnostics, Is.Empty,
-                    $"Iteration {i}: Generator diagnostics should be empty.\n{string.Join("\n", diagnostics)}");
-                Assert.That(errors, Is.Empty,
-                    $"Iteration {i}: Output compilation should have no errors.\n{string.Join("\n", errors)}");
+                Assert.That(result.GeneratorDiagnostics, Is.Empty,
+                    $"Iteration {i}: Generator diagnostics should be empty.\n{string.Join("\n", result.GeneratorDiagnostics)}");
+                Assert.That(result.CompilationErrors, Is.Empty,
+                    $"Iteration {i}: Output compilation should have no errors.\n{string.Join("\n", result.CompilationErrors)}");
             }
             catch (Exception ex)
             {

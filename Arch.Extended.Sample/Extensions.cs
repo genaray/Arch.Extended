@@ -4,14 +4,18 @@ using Microsoft.Xna.Framework.Graphics;
 
 namespace Arch.Extended;
 
+/// <summary>
+///     The <see cref="TextureExtensions"/> class
+///     creates the textures the sample draws its sprites with.
+/// </summary>
 public static class TextureExtensions
 {
     /// <summary>
     ///     Creates a square texture and returns it.
     /// </summary>
-    /// <param name="graphicsDevice"></param>
-    /// <param name="size"></param>
-    /// <returns></returns>
+    /// <param name="graphicsDevice">The <see cref="GraphicsDevice"/> the texture belongs to.</param>
+    /// <param name="size">The width and the height of the texture in pixels.</param>
+    /// <returns>A white <see cref="Texture2D"/>, which sprites tint with their color.</returns>
     public static Texture2D CreateSquareTexture(GraphicsDevice graphicsDevice, int size)
     {
         var texture = new Texture2D(graphicsDevice, size, size);
@@ -23,6 +27,10 @@ public static class TextureExtensions
     }
 }
 
+/// <summary>
+///     The <see cref="RandomExtensions"/> class
+///     adds the random values the sample needs to spawn its entities to <see cref="Random"/>.
+/// </summary>
 public static class RandomExtensions
 {
     /// <summary>

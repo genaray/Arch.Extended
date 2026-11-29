@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 using System.Runtime.ExceptionServices;
 using Arch.Core;
 using Microsoft.CodeAnalysis;
@@ -71,8 +71,8 @@ internal class SnapshotTest
     /// and tests the system, if provided.
     /// </summary>
     /// <param name="compilationFolder">The folder containing the compilation files.</param>
-    /// <param name="testSystemName">The name of the system to test, or null if the compilation doesn't point to a BaseTestSystem.</param>
-    private static void VerifyCompilation(string compilationFolder, string? testSystemName)
+    /// <param name="testSystemNames">The names of the systems to test, none if the compilation doesn't point to a BaseTestSystem.</param>
+    private static void VerifyCompilation(string compilationFolder, params string[] testSystemNames)
     {
         var solutionPath = Directory.GetParent(AppDomain.CurrentDomain.BaseDirectory)?.Parent?.Parent?.Parent?.Parent?.FullName;
         Assert.That(solutionPath, Is.Not.Null, "Could not find project path.");
@@ -117,7 +117,8 @@ internal class SnapshotTest
             typeof(World).Assembly.Location,
             typeof(Assert).Assembly.Location,
             typeof(QueryAttribute).Assembly.Location,
-            typeof(CommunityToolkit.HighPerformance.ArrayExtensions).Assembly.Location
+            typeof(CommunityToolkit.HighPerformance.ArrayExtensions).Assembly.Location,
+            typeof(Schedulers.JobScheduler).Assembly.Location
         ];
 
         references = references.Concat(systemAssemblies);
@@ -149,21 +150,28 @@ internal class SnapshotTest
         // Compare the generated files with the expected files
         var expectedFiles = csFiles
             .Where(file => file.FullName.Contains("ExpectedGeneration"))
-            .Select(file => (Name: file.Name, Text: File.ReadAllText(file.FullName)))
+            .Select(file => (Name: file.Name, Text: NormalizeLineEndings(File.ReadAllText(file.FullName))))
             .OrderBy(x => x.Name).ToArray();
 
         var generatedFiles = driver.GetRunResult().GeneratedTrees
-            .Select(tree => (Name: Path.GetFileName(tree.FilePath), Text: tree.GetText().ToString()))
+            .Select(tree => (Name: Path.GetFileName(tree.FilePath), Text: NormalizeLineEndings(tree.GetText().ToString())))
             .Where(x => x.Name != "Attributes.g.cs") // Skip the attributes file
             .OrderBy(x => x.Name).ToArray();
 
         Assert.That(generatedFiles, Is.EqualTo(expectedFiles));
 
-        // If we're not testing a specific BaseTestSystem, we're done!
-        if (testSystemName is not null)
+        foreach (var testSystemName in testSystemNames)
         {
             TestSystem(outputCompilation, testSystemName);
         }
+    }
+
+    /// <summary>
+    ///     The expected files are checked out with the line endings of the platform, the generator always writes the same ones.
+    /// </summary>
+    private static string NormalizeLineEndings(string text)
+    {
+        return text.Replace("\r\n", "\n");
     }
 
     [Test]
@@ -194,5 +202,35 @@ internal class SnapshotTest
     public void GeneratedUpdateCompilation()
     {
         VerifyCompilation(nameof(GeneratedUpdateCompilation), "GeneratedUpdateSystem");
+    }
+
+    [Test]
+    public void PhaseCompilation()
+    {
+        VerifyCompilation(nameof(PhaseCompilation), "PhaseSystem", "DerivedPhaseSystem", "ManualUpdateSystem");
+    }
+
+    [Test]
+    public void StructureCompilation()
+    {
+        VerifyCompilation(nameof(StructureCompilation), "StructureSystem");
+    }
+
+    [Test]
+    public void AccessCompilation()
+    {
+        VerifyCompilation(nameof(AccessCompilation), "AccessSystem", "DerivedAccessSystem", "WorldAccessSystem", "HandWrittenAccessSystem");
+    }
+
+    [Test]
+    public void BufferCompilation()
+    {
+        VerifyCompilation(nameof(BufferCompilation), "BufferSystem");
+    }
+
+    [Test]
+    public void ParallelCompilation()
+    {
+        VerifyCompilation(nameof(ParallelCompilation), "ParallelSystem");
     }
 }
