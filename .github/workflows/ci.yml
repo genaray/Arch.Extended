@@ -1,0 +1,98 @@
+name: "Continuous Integration"
+
+on:
+  push:
+    paths-ignore:
+      - '**/*.md'
+      - '**/*.gitignore'
+      - '**/*.gitattributes'
+  pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - '**/*.gitignore'
+      - '**/*.gitattributes'
+  workflow_dispatch:
+  # The release workflow builds and tests with this one, before it packs anything.
+  workflow_call:
+
+# A new push to a pull request replaces the run of the old one. Runs on branches are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 1
+  DOTNET_NOLOGO: true
+  DOTNET_GENERATE_ASPNET_CERTIFICATE: false
+  DOTNET_ADD_GLOBAL_TOOLS_TO_PATH: false
+  DOTNET_MULTILEVEL_LOOKUP: 0
+  # Warnings are errors, except the advisories NuGet reports for packages we depend on. A new advisory must not break the build of an unrelated change.
+  BUILD_FLAGS: -warnaserror -p:WarningsNotAsErrors=NU1901%3BNU1902%3BNU1903%3BNU1904
+
+jobs:
+
+  # Building & Testing
+  build:
+    name: Build and test (${{ matrix.configuration }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    strategy:
+      matrix:
+        # Debug and Release both matter: the systems run in parallel and the optimizer changes what threads can observe.
+        configuration: [Debug, Release]
+      fail-fast: false
+
+    steps:
+    - uses: actions/checkout@v4
+
+    # Setting up .net, the tests of LowLevel and Relationships run on 7, all others on 8
+    - name: Setup .NET SDK
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: |
+          7.0.x
+          8.0.x
+        cache: true
+        cache-dependency-path: '**/*.csproj'
+
+    # Setting up node, the dashboard of the inspector is tested with it
+    - name: Setup Node
+      uses: actions/setup-node@v4
+      with:
+        node-version: 20
+
+    # The inspector is not part of the solution (yet), so it is restored and built by its tests
+    - name: Restore
+      run: |
+        dotnet restore Arch.Extended.sln
+        dotnet restore Arch.Extended.Inspector.Tests
+        dotnet restore Arch.Extended.Inspector.Systems.Tests
+        dotnet restore Arch.Extended.Inspector.Web.Tests
+
+    - name: Build
+      run: |
+        dotnet build Arch.Extended.sln --configuration ${{ matrix.configuration }} --no-restore $BUILD_FLAGS
+        dotnet build Arch.Extended.Inspector.Tests --configuration ${{ matrix.configuration }} --no-restore $BUILD_FLAGS
+        dotnet build Arch.Extended.Inspector.Systems.Tests --configuration ${{ matrix.configuration }} --no-restore $BUILD_FLAGS
+        dotnet build Arch.Extended.Inspector.Web.Tests --configuration ${{ matrix.configuration }} --no-restore $BUILD_FLAGS
+
+    - name: Test
+      run: |
+        dotnet test Arch.Extended.sln --configuration ${{ matrix.configuration }} --no-build --logger trx --results-directory TestResults
+        dotnet test Arch.Extended.Inspector.Tests --configuration ${{ matrix.configuration }} --no-build --logger trx --results-directory TestResults
+        dotnet test Arch.Extended.Inspector.Systems.Tests --configuration ${{ matrix.configuration }} --no-build --logger trx --results-directory TestResults
+        dotnet test Arch.Extended.Inspector.Web.Tests --configuration ${{ matrix.configuration }} --no-build --logger trx --results-directory TestResults
+
+    - name: Test the dashboard
+      working-directory: Arch.Extended.Inspector.Web
+      run: node --test dashboard-tests/*.test.mjs
+
+    # Upload test results, also when tests failed
+    - name: Upload test results
+      uses: actions/upload-artifact@v4
+      with:
+        name: test-results-${{ matrix.configuration }}
+        path: TestResults/**/*.trx
+      if: ${{ always() }}
