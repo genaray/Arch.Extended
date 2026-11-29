@@ -1,0 +1,118 @@
+/*
+ * Design tokens. Every color, space, size and font of the dashboard is defined here and nowhere else.
+ *
+ * Brand:    taken from the Arch logo. It marks the identity, the active place and the primary action, nothing else.
+ * Surfaces: layers of the interface, from the page over panels to raised elements.
+ * Meaning:  ok, warning, danger and info. They always come with a word or an icon, color is never the only signal.
+ * Data:     eight hues for telling systems and components apart, tuned for each theme.
+ */
+
+:root {
+  --brand-mauve: #8f4668;
+  --brand-coral: #f84f5c;
+  --brand-amber: #fba362;
+  --brand-gradient: linear-gradient(90deg, var(--brand-mauve), var(--brand-coral) 55%, var(--brand-amber));
+  --brand-gradient-vertical: linear-gradient(180deg, var(--brand-amber), var(--brand-coral) 55%, var(--brand-mauve));
+
+  /* A 4px grid. */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+
+  /* A type scale, in rem so it follows the size the user chose in the browser. */
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.875rem;
+  --text-lg: 1rem;
+  --text-xl: 1.25rem;
+  --text-3xl: 2rem;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+
+  --font-ui: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+
+  --sidebar-width: 14.5rem;
+  --sidebar-width-collapsed: 4.25rem;
+  --topbar-height: 4rem;
+  --content-width: 100rem;
+}
+
+:root,
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg: #070e24;
+  --surface: #0d1736;
+  --surface-raised: #121f45;
+  --surface-hover: #172858;
+  --line: #1d2d5c;
+  --line-strong: #2d4078;
+  --shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 24px rgba(2, 6, 20, 0.35);
+  --shadow-soft: none;
+
+  --text: #eef1fb;
+  --text-muted: #9ba8ca;
+  --text-faint: #7280a9;
+
+  --accent: #fba362;
+  --accent-text: #fbb67f;
+  --accent-soft: rgba(251, 163, 98, 0.14);
+
+  --ok: #5fd0a0;
+  --warn: #ffb45a;
+  --danger: #ff7a7a;
+  --info: #7fb2ff;
+
+  --viz-1: #fba362;
+  --viz-2: #f84f5c;
+  --viz-3: #c96aa0;
+  --viz-4: #6ea8fe;
+  --viz-5: #4cc3b4;
+  --viz-6: #b9a2ff;
+  --viz-7: #e6cf6a;
+  --viz-8: #7bd88f;
+  --on-viz: #0a1330;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  --bg: #f4f1ec;
+  --surface: #ffffff;
+  --surface-raised: #faf8f5;
+  --surface-hover: #f1ede7;
+  --line: #e7e1d8;
+  --line-strong: #d3cbbf;
+  --shadow: 0 1px 2px rgba(40, 30, 20, 0.06), 0 8px 24px rgba(40, 30, 20, 0.05);
+  --shadow-soft: 0 1px 2px rgba(40, 30, 20, 0.05);
+
+  --text: #17203f;
+  --text-muted: #525c7c;
+  --text-faint: #6f7893;
+
+  --accent: #d9772a;
+  --accent-text: #a8460f;
+  --accent-soft: rgba(217, 119, 42, 0.12);
+
+  --ok: #1f7a54;
+  --warn: #9a5208;
+  --danger: #b73333;
+  --info: #2257b8;
+
+  --viz-1: #d9772a;
+  --viz-2: #d6303f;
+  --viz-3: #a84a7f;
+  --viz-4: #2f6fdb;
+  --viz-5: #1f8f80;
+  --viz-6: #7459cf;
+  --viz-7: #9a8410;
+  --viz-8: #3a8f50;
+  --on-viz: #ffffff;
+}
