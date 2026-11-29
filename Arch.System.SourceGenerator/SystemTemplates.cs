@@ -337,14 +337,13 @@ internal static class TemplateText
 {
     /// <summary>
     ///     Indents all lines but the first one, which is already at the right column in the template. Empty lines stay empty.
-    ///     The text may come from a template that was saved with Windows line endings, they are turned into <c>\n</c> first: a <c>\r</c> would make a blank line look like a line with text.
     /// </summary>
     /// <param name="text">The text with one or more lines.</param>
     /// <param name="spaces">The amount of spaces to put in front of the lines.</param>
     /// <returns>The indented text.</returns>
     public static string Indent(this string text, int spaces)
     {
-        var lines = text.Replace("\r\n", "\n").Split('\n');
+        var lines = text.Split('\n');
         var padding = new string(' ', spaces);
         for (var index = 1; index < lines.Length; index++)
         {
