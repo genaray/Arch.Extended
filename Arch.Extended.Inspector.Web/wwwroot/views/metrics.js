@@ -3,7 +3,7 @@
 import { h } from '../lib/dom.js';
 import { formatValue, number, summarize, unitName } from '../lib/format.js';
 import { dataTable } from '../lib/table.js';
-import { codeBlock, copyButton, downloadLink, emptyState, section, segmented, snapshotNotice, toggleMember } from '../lib/ui.js';
+import { codeBlock, copyButton, downloadLink, emptyState, section, segmented, snapshotNotice, toggleMember } from '../lib/components.js';
 
 const DEFAULT_METER = 'Arch.Extended.Inspector';
 

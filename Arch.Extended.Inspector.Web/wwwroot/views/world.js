@@ -10,7 +10,7 @@ import { bytes, clipEnd, number, percent, plural } from '../lib/format.js';
 import { icon } from '../lib/icons.js';
 import { dataTable, meterCell } from '../lib/table.js';
 import { vizVar } from '../lib/theme.js';
-import { emptyState, note, section, segmented, tabs, toggleMember } from '../lib/ui.js';
+import { emptyState, note, section, segmented, tabs, toggleMember } from '../lib/components.js';
 import { chunkBody, graphBody } from './world-graph.js';
 
 const MAP_WIDTH = 1000;

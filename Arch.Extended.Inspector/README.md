@@ -170,6 +170,42 @@ Subscribe to the meter `Arch.Extended.Inspector` (`InspectorMeter.Name`).
 | `arch.trace.parallelism`, `.load_imbalance`, `.thread.utilization`, `.core.utilization` | How work spread over threads and cores |
 | `arch.scheduler.threads` | Worker threads of the JobScheduler |
 
+## Where to find what
+
+The solution has three projects. Read them in this order, each one only uses the one before:
+
+| Project | Is about | Start reading at |
+|---|---|---|
+| `Arch.Extended.Inspector` | The world: snapshots, advisor, struct layouts, cache model, execution trace, metrics. Needs only Arch. | `Monitoring/WorldMonitor.cs` (one refresh of everything about the world) |
+| `Arch.Extended.Inspector.Systems` | The systems: profiler, system tree, frames, spikes, budgets, and the session that ties it all together. | `Session/InspectorSession.cs` (`Tick` -> `Refresh` -> publish) |
+| `Arch.Extended.Inspector.Web` | The server and the dashboard. Reads the published state, never touches the world. | `InspectorServer.cs` (the endpoints), then `wwwroot/app.js` |
+
+What is in the folders of `Arch.Extended.Inspector`:
+
+| File or folder | What it holds |
+|---|---|
+| `Snapshots/` | `WorldSnapshot` (archetypes, chunks, components at one moment), `WorldSnapshotter` (takes it), `WorldChurn` (what changed between two), `ComponentFilter` (picks archetypes like a query) |
+| `Analysis/WorldAdvisor.cs`, `WorldAdvisorRules.cs` | The advisor, its options and `Finding`, and the built-in rules |
+| `StructLayout.cs` | The memory layout of a component struct: offsets, gaps, padding |
+| `QueryMemoryEstimator.cs` | The CPU cache model: how much memory a query touches and which cache level it fits in |
+| `Entities/` | Browsing entities: `EntityBrowser` (pages and filters), `EntityBrowserModels.cs` (request and result types), `ObjectInspector` (values of a component), `ValueFilters.cs` (`Position.X > 500`) |
+| `Tracing/` | `ExecutionTrace` (what ran when, on which thread), `TraceAnalysis.cs`, `ChromeTraceExporter`, `JobSchedulerTracing` |
+| `Monitoring/` | The monitors that refresh a report (`WorldMonitor`, `TraceMonitor`), `WorldMetrics` (the instruments), `GameThreadQueue` |
+| `Prometheus/` | `PrometheusExporter` and the text format of the `/metrics` endpoint |
+| `Statistics/` | `DurationHistogram` |
+
+And in `Arch.Extended.Inspector.Systems`:
+
+| File or folder | What it holds |
+|---|---|
+| `Session/InspectorSession.cs`, `InspectorState.cs` | The session, and the immutable state it publishes (`InspectorState`, `SystemsReport`, `HistorySample`) |
+| `Session/StateHistory.cs`, `SystemsReporter.cs` | The history of the last minutes, and the report about the systems |
+| `Profiling/` | `SystemProfiler` (measures every system run), `SystemTiming.cs`, `SystemSpike.cs` (slow runs), `FrameRecorder.cs` |
+| `Analysis/` | `SystemAdvisor.cs` (the system rules), `SystemInsights.cs`, `PerformanceBudget.cs` (limits for tests) |
+| `Structure/SystemTree.cs` | The tree of groups and systems, and what each system touches |
+
+In the dashboard, `wwwroot/app.js` explains how the pieces fit, `lib/` holds the building blocks (`components.js` the parts of a page, `charts.js`, `format.js`, `theme.js`; `system-tree.js`, `entity-queries.js`, `health.js`, `timeline-zoom.js` and `timeline-lanes.js` are pure logic with tests), and `views/` has one file per tab.
+
 ## Good to know
 
 - **Arch 3.0.0:** `Chunk.IsEmpty` returns `true` for every chunk that is not full, the inspector derives the state from `Count`.

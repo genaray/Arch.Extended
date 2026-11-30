@@ -17,17 +17,17 @@
  * Everything the user chose lives in the one object ui below. The views never change it directly, they go through ctx. What a view shows is
  * a function of (state, ui, store), so there is no other state to keep in line.
  *
- * lib/ holds what the modules share: dom.js builds elements, ui.js and table.js the parts of a page, charts.js the charts, theme.js the colors,
- * format.js the numbers. The modules with pure logic (health.js, systems.js, entities.js, timeline-*.js, ...) know nothing of the page and have tests.
+ * lib/ holds what the modules share: dom.js builds elements, components.js and table.js the parts of a page, charts.js the charts, theme.js the colors,
+ * format.js the numbers. The modules with pure logic (health.js, system-tree.js, entity-queries.js, timeline-*.js, ...) know nothing of the page and have tests.
  */
 
 import { h, replace, replacePreservingFocus } from './lib/dom.js';
 import { icon } from './lib/icons.js';
-import { DEFAULT_QUERY, emptyBuilder } from './lib/entities.js';
+import { DEFAULT_QUERY, emptyBuilder } from './lib/entity-queries.js';
 import { spikeKey } from './lib/health.js';
 import { buildReport, createSnapshot, parseSnapshot, snapshotFileName } from './lib/share.js';
-import { clampView, viewAround, viewAroundSpike } from './lib/timeline-view.js';
-import { saveFile, toast, copy } from './lib/ui.js';
+import { clampView, viewAround, viewAroundSpike } from './lib/timeline-zoom.js';
+import { saveFile, toast, copy } from './lib/components.js';
 import { createCommandPalette } from './lib/command-palette.js';
 import { cycleTheme, currentChoice, initTheme } from './lib/theme.js';
 import { createShell } from './shell.js';

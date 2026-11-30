@@ -297,8 +297,8 @@ internal sealed class InspectorServerTests
         Assert.That(seen, Is.SupersetOf(new[]
         {
             "/app.js", "/store.js", "/shell.js", "/views/overview.js", "/views/world.js", "/views/systems.js", "/views/timeline.js",
-            "/views/findings.js", "/views/metrics.js", "/views/entities.js", "/lib/dom.js", "/lib/charts.js", "/lib/ui.js", "/lib/icons.js",
-            "/lib/entities.js", "/lib/chart-math.js", "/lib/command-palette.js", "/lib/health.js", "/lib/theme.js"
+            "/views/findings.js", "/views/metrics.js", "/views/entities.js", "/lib/dom.js", "/lib/charts.js", "/lib/components.js", "/lib/icons.js",
+            "/lib/entity-queries.js", "/lib/chart-math.js", "/lib/command-palette.js", "/lib/health.js", "/lib/theme.js"
         }));
     }
 

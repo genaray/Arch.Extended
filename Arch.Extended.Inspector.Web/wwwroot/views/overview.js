@@ -6,7 +6,7 @@ import { legend, timeChart } from '../lib/charts.js';
 import { frameChart } from '../lib/frame-chart.js';
 import { FRAME_BUDGET_MS, attentionItems, describeFrames, describeGc, frameStats, summarizeGc } from '../lib/health.js';
 import { bytes, ms, number, percent, plural } from '../lib/format.js';
-import { emptyState, kpi, section, tabs } from '../lib/ui.js';
+import { emptyState, kpi, section, tabs } from '../lib/components.js';
 
 const SHOWN_ATTENTION = 5;
 const CHART_HEIGHT = 260;

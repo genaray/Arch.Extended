@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DEFAULT_QUERY, HISTORY_POINTS, compareEntities, appendHistory, changedPaths, numericValues, summarizeSeries, describeWhere, operatorsFor, shortName, detailsToPlain, entitiesUrl, entityKey, entityUrl, flatten, pageRange, queryKey, toPlain } from '../wwwroot/lib/entities.js';
+import { DEFAULT_QUERY, HISTORY_POINTS, compareEntities, appendHistory, changedPaths, numericValues, summarizeSeries, describeWhere, operatorsFor, shortName, detailsToPlain, entitiesUrl, entityKey, entityUrl, flatten, pageRange, queryKey, toPlain } from '../wwwroot/lib/entity-queries.js';
 import { hashFor, parseHash } from '../wwwroot/views/index.js';
 
 const value = (name, kind, text, children) => ({ name, type: 't', kind, text, children });

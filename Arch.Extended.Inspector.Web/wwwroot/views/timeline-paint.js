@@ -1,8 +1,8 @@
-/** Draws the timeline on a canvas. Knows nothing of the pointer or the page around it, that is the job of timeline-canvas.js. */
+/** Draws the timeline on a canvas. Knows nothing of the pointer or the page around it, that is the job of timeline-interaction.js. */
 
 import { clipEnd, clipMiddle, percent } from '../lib/format.js';
 import { LANE_PADDING, ROW_HEIGHT, lanesHeight, systemOf } from '../lib/timeline-lanes.js';
-import { timeTicks, toX } from '../lib/timeline-view.js';
+import { timeTicks, toX } from '../lib/timeline-zoom.js';
 import { prepareCanvas, vizColor } from '../lib/theme.js';
 
 /** The width of the column with the names of the threads, in pixels. */

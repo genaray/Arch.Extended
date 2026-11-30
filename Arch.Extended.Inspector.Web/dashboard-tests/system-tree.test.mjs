@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { explainSchedule, timingIndex, walk } from '../wwwroot/lib/systems.js';
+import { explainSchedule, timingIndex, walk } from '../wwwroot/lib/system-tree.js';
 
 const node = (name, children = []) => ({ name, children });
 

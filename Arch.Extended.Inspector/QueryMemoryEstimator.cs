@@ -1,24 +1,24 @@
 namespace Arch.Extended.Inspector.Cache;
 
 /// <summary>
-///     The <see cref="WorkingSetEstimator"/> class
+///     The <see cref="QueryMemoryEstimator"/> class
 ///     estimates how much memory a query touches and where that memory has to come from.
 /// </summary>
 /// <remarks>
 ///     Arch stores every component in its own array, so a query only loads the components it accesses and never the others of the entity.
 ///     The estimate therefore counts only the accessed components.
 ///     How it fits together: <see cref="Estimate"/> sums up the bytes of the accessed components of every archetype a <see cref="ComponentFilter"/> selects,
-///     the <see cref="CacheTopology"/> then tells which <see cref="CacheLevel"/> that total fits into, and everything is returned as a <see cref="WorkingSetEstimate"/>.
+///     the <see cref="CacheTopology"/> then tells which <see cref="CacheLevel"/> that total fits into, and everything is returned as a <see cref="QueryMemoryEstimate"/>.
 /// </remarks>
-public sealed class WorkingSetEstimator
+public sealed class QueryMemoryEstimator
 {
     private readonly CacheTopology _topology;
 
     /// <summary>
-    ///     Creates a new <see cref="WorkingSetEstimator"/>.
+    ///     Creates a new <see cref="QueryMemoryEstimator"/>.
     /// </summary>
     /// <param name="topology">The <see cref="CacheTopology"/> to judge against, or <c>null</c> for <see cref="CacheTopology.Default"/>.</param>
-    public WorkingSetEstimator(CacheTopology? topology = null)
+    public QueryMemoryEstimator(CacheTopology? topology = null)
     {
         _topology = topology ?? CacheTopology.Default;
     }
@@ -29,8 +29,8 @@ public sealed class WorkingSetEstimator
     /// <param name="snapshot">The <see cref="WorldSnapshot"/> to run the query on.</param>
     /// <param name="filter">The <see cref="ComponentFilter"/> that selects the archetypes.</param>
     /// <param name="accessed">The component types the query reads or writes.</param>
-    /// <returns>The <see cref="WorkingSetEstimate"/>.</returns>
-    public WorkingSetEstimate Estimate(WorldSnapshot snapshot, ComponentFilter filter, IReadOnlyCollection<Type> accessed)
+    /// <returns>The <see cref="QueryMemoryEstimate"/>.</returns>
+    public QueryMemoryEstimate Estimate(WorldSnapshot snapshot, ComponentFilter filter, IReadOnlyCollection<Type> accessed)
     {
         var archetypeCount = 0;
         var entityCount = 0L;
@@ -49,7 +49,7 @@ public sealed class WorkingSetEstimator
         }
 
         var bytesPerEntity = entityCount == 0 ? 0 : (int)(totalBytes / entityCount);
-        return new WorkingSetEstimate(archetypeCount, entityCount, bytesPerEntity, totalBytes, _topology.Fit(totalBytes));
+        return new QueryMemoryEstimate(archetypeCount, entityCount, bytesPerEntity, totalBytes, _topology.Fit(totalBytes));
     }
 
     /// <summary>
@@ -72,7 +72,7 @@ public sealed class WorkingSetEstimator
 }
 
 /// <summary>
-///     The <see cref="WorkingSetEstimate"/> record
+///     The <see cref="QueryMemoryEstimate"/> record
 ///     is the estimated amount of memory a query reads and writes when it runs over a world once.
 /// </summary>
 /// <remarks>
@@ -83,7 +83,7 @@ public sealed class WorkingSetEstimator
 /// <param name="BytesPerEntity">The bytes of the accessed components of one entity, averaged over all matched entities.</param>
 /// <param name="TotalBytes">The bytes touched in total.</param>
 /// <param name="Level">The smallest <see cref="CacheLevel"/> the total fits into, so where the data stays between two runs.</param>
-public sealed record WorkingSetEstimate(
+public sealed record QueryMemoryEstimate(
     int MatchedArchetypeCount,
     long MatchedEntityCount,
     int BytesPerEntity,
