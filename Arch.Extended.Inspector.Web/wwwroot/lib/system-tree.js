@@ -1,6 +1,7 @@
 /**
  * What the dashboard knows about the tree of systems: walking it, finding the timings of a system, and why a system runs when it does.
- * A parallel group starts systems at the same time unless they touch the same data, which is what the systems say about themselves.
+ * A parallel group runs its systems as a graph: a system waits only for the earlier systems it conflicts with, is ordered after, or that run alone.
+ * The server plans that, the dashboard words it.
  * Pure functions, nothing here touches the page.
  */
 
@@ -39,8 +40,10 @@ export function* walk(nodes, depth = 0, parent = null) {
 
 /**
  * What decides when a system runs inside its group.
- * mode is 'sequential' (the group runs one after another), 'alone' (the system does not say what it touches, nothing runs next to it)
+ * mode is 'sequential' (the group runs one after another), 'alone' (nothing runs next to the system, it waits for everything before it and everything after waits for it)
  * or 'parallel'. reasons is a list of sentences: the systems it has to wait for and the ones that have to wait for it.
+ * What waits for what is planned by the parallel group and arrives as waitsFor, a list of { system, reason } per system, where system is an index into siblings
+ * and reason is 'Conflict', 'Order' or 'Barrier'. Only the component of a conflict is looked up here.
  *
  * @param {object} node The system.
  * @param {object|null} parent The group of the system.
@@ -53,51 +56,75 @@ export function explainSchedule(node, parent, siblings) {
   }
 
   if (node.blocksParallelism) {
-    return { mode: 'alone', reasons: ['It does not say what it touches, so it is not known what could run next to it. Override DescribeAccess to say it, then it can run in parallel.'] };
+    return { mode: 'alone', reasons: ['It runs alone because it does not say what it touches, or is exclusive: it waits for everything before it and everything after it waits for it. Override DescribeAccess to say what it touches, then it can run in parallel.'] };
   }
 
-  const position = siblings.indexOf(node);
-  const reasons = [];
-  siblings.forEach((other, index) => {
-    if (other === node || other.kind !== 'System') {
-      return;
-    }
-
-    const earlier = index < position;
-    if (other.blocksParallelism) {
-      reasons.push(earlier ? `Waits for ${other.name}, which does not say what it touches.` : `${other.name} waits for it, because that one does not say what it touches.`);
-      return;
-    }
-
-    const found = overlap(node, other);
-    if (found) {
-      reasons.push(earlier
-        ? `Waits for ${other.name}: ${found.component}, ${found.kind}.`
-        : `${other.name} waits for it: ${found.component}, ${found.kind}.`);
+  const reasons = node.waitsFor.map(wait => explainWait(node, siblings[wait.system], wait.reason));
+  siblings.forEach(other => {
+    const wait = other.waitsFor.find(candidate => siblings[candidate.system] === node);
+    if (wait) {
+      reasons.push(explainWaiter(node, other, wait.reason));
     }
   });
 
-  return { mode: 'parallel', reasons: reasons.length > 0 ? reasons : ['Nothing in its group touches the same data, so it can run next to the others.'] };
+  return { mode: 'parallel', reasons: reasons.length > 0 ? reasons : ['Nothing in its group has to run before or after it, so it can run next to the others.'] };
 }
 
 /**
- * How two systems get in each other's way over a component.
+ * Says why a system waits for an earlier one.
+ *
+ * @param {object} node The system that waits.
+ * @param {object} earlier The system it waits for.
+ * @param {string} reason 'Conflict', 'Order' or 'Barrier'.
+ * @returns {string} The sentence.
+ */
+function explainWait(node, earlier, reason) {
+  switch (reason) {
+    case 'Order':
+      return `Waits for ${earlier.name}, it is ordered after it.`;
+    case 'Barrier':
+      return `Waits for ${earlier.name}, which runs alone.`;
+    default:
+      return `Waits for ${earlier.name}: ${describeOverlap(node, earlier)}.`;
+  }
+}
+
+/**
+ * Says why a later system waits for this one.
+ *
+ * @param {object} node The system that is looked at.
+ * @param {object} later The system that waits for it.
+ * @param {string} reason 'Conflict', 'Order' or 'Barrier'.
+ * @returns {string} The sentence.
+ */
+function explainWaiter(node, later, reason) {
+  switch (reason) {
+    case 'Order':
+      return `${later.name} waits for it, it is ordered after this one.`;
+    case 'Barrier':
+      return `${later.name} waits for it, because that one runs alone.`;
+    default:
+      return `${later.name} waits for it: ${describeOverlap(node, later)}.`;
+  }
+}
+
+/**
+ * How two systems that conflict get in each other's way, as a phrase: the first component they share and whether it is read or written.
  *
  * @param {{ reads: string[], writes: string[] }} node The system that is looked at.
- * @param {{ reads: string[], writes: string[] }} other Another system of the group.
- * @returns {{ component: string, kind: string }|null} The first component they share and how, or null if they do not conflict.
+ * @param {{ reads: string[], writes: string[] }} other The system it conflicts with, so they share a component.
+ * @returns {string} For example 'Position, it reads, the other writes'.
  */
-function overlap(node, other) {
+function describeOverlap(node, other) {
   for (const component of node.writes) {
     if (other.writes.includes(component)) {
-      return { component, kind: 'both write it' };
+      return `${component}, both write it`;
     }
 
     if (other.reads.includes(component)) {
-      return { component, kind: 'it writes, the other reads' };
+      return `${component}, it writes, the other reads`;
     }
   }
 
-  const readsWrittenByOther = node.reads.find(component => other.writes.includes(component));
-  return readsWrittenByOther === undefined ? null : { component: readsWrittenByOther, kind: 'it reads, the other writes' };
+  return `${node.reads.find(component => other.writes.includes(component))}, it reads, the other writes`;
 }

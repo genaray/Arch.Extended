@@ -26,7 +26,7 @@ The `Arch.Extended.Sample` does exactly this, start it and open <http://localhos
 | Tab | Shows |
 |---|---|
 | Overview | Four key figures with their trend, one large chart with tabs (time, allocations, entities, changes, frames, garbage collector) and a short list of what needs attention: the findings and the systems that had slow runs lately. A click on a frame opens it in the timeline |
-| Systems | The group tree with timings, what each system allocates and how many entities it creates, destroys or moves per update. A system opens to show why it runs when it does (what it waits for, or why it runs alone) and its slow runs. The Details button adds what it touches, p95, max, nanoseconds per entity and cache level |
+| Systems | The group tree with timings, what each system allocates and how many entities it creates, destroys or moves per update. A system of a `ParallelGroup` opens to show why it runs when it does (the systems it waits for and why: a conflict in access, an ordering, or a system that runs alone) and its slow runs. The plan comes from `ParallelGroup.GetSchedule()`, the dashboard only words it. The Details button adds what it touches, p95, max, nanoseconds per entity and cache level |
 | Timeline | What ran on which thread and core, with zoom and pan down to microseconds. Nested spans lie in rows, the threads of a pool are one lane, slow runs are outlined. Below it, tabs for the slow runs, the threads and the cores |
 | World | Tabs for the memory (treemap), the archetypes, the archetype graph, every chunk as a square, and the components. A component opens to show how it lies in memory: its bytes as a bar with the unused ones hatched, the offset of every field, and what that means for the cache |
 | Entities | Browse the entities of the game, filter them by components and by values (`Position.X > 500`), and look into one: every component with all its values, live, with changed values marked, and where Arch stores it (archetype, chunk, slot). Two entities can be pinned and compared value by value |
@@ -91,8 +91,8 @@ Like the rest of the layout analysis it uses reflection and does not work with t
   The part of a frame that no system accounts for, drawing and waiting for the display, is shown in grey. A hitch is a frame that took one and a half times the usual one and four milliseconds more.
 - **Garbage collector:** the heap, the collections since the sample before, by the oldest generation they cleaned, and the time the game was stopped (`GC.GetTotalPauseDuration`, .NET 7 and later). All of it is for the whole process.
 - **Structural changes per system:** the profiler is given a counter (`() => WorldChanges.Count(world)`, which the session does for you) and reads it when a system starts and ends. Systems of a `ParallelGroup` that record commands in a command buffer
-  do not change the world while they run, the group applies the commands when the stage is over. `ISystemObserver.OnCommandsPlayingBack` and `OnCommandsPlayedBack` report that, so those changes are counted for the system that recorded them.
-  Systems of a plain group apply their commands while they run. Changes made by other threads while a system runs are counted for it as well, so with systems that really run at the same time the numbers are an upper bound.
+  do not change the world while they run, the group applies the commands right before the next system that runs alone and when the phase ends, in the order the systems were added. `ISystemObserver.OnCommandsPlayingBack` and `OnCommandsPlayedBack` report that, so those changes are counted for the system that recorded them.
+  Systems of a plain group, and systems that run alone, apply their commands while they run. Changes made by other threads while a system runs are counted for it as well, so with systems that really run at the same time the numbers are an upper bound.
 - **Advisor:** `ARCH-SYSTEM-CHURN` for systems that change more than 100 entities per update, `ARCH-EXCESS-CHUNKS` for archetypes that keep chunks no entity needs (Arch does not give them back, `World.TrimExcess()` does), `ARCH-TINY-ARCHETYPES` for worlds that are mostly archetypes with a handful of entities.
 
 ### Performance budget in a test
@@ -202,7 +202,7 @@ And in `Arch.Extended.Inspector.Systems`:
 | `Session/StateHistory.cs`, `SystemsReporter.cs` | The history of the last minutes, and the report about the systems |
 | `Profiling/` | `SystemProfiler` (measures every system run), `SystemTiming.cs`, `SystemSpike.cs` (slow runs), `FrameRecorder.cs` |
 | `Analysis/` | `SystemAdvisor.cs` (the system rules), `SystemInsights.cs`, `PerformanceBudget.cs` (limits for tests) |
-| `Structure/SystemTree.cs` | The tree of groups and systems, and what each system touches |
+| `Structure/SystemTree.cs` | The tree of groups and systems, what each system touches, and what the systems of a `ParallelGroup` wait for |
 
 In the dashboard, `wwwroot/app.js` explains how the pieces fit, `lib/` holds the building blocks (`components.js` the parts of a page, `charts.js`, `format.js`, `theme.js`; `system-tree.js`, `entity-queries.js`, `health.js`, `timeline-zoom.js` and `timeline-lanes.js` are pure logic with tests), and `views/` has one file per tab.
 

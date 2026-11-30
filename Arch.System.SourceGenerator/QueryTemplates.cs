@@ -23,7 +23,7 @@ namespace Arch.System.SourceGenerator;
 ///     </para>
 ///     <para>
 ///         The commands of a <c>CommandBuffer</c> parameter are played back after the iteration, because the world must not change while it is iterated.
-///         <c>FlushCommands</c> skips that when a <c>ParallelGroup</c> plays them back for all systems of a stage at once.
+///         <c>FlushCommands</c> skips that while a <c>ParallelGroup</c> runs systems at the same time, the group plays the commands back when nothing else runs.
 ///     </para>
 /// </remarks>
 internal static class QueryTemplates

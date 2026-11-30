@@ -27,7 +27,7 @@ namespace Arch.Extended.Inspector.Systems;
 ///         How it fits together: a group calls <see cref="OnSystemExecuting"/> before and <see cref="OnSystemExecuted"/> after every phase of every system.
 ///         The first note what the thread allocated (<c>RunMeasurements</c>), the second ends that measurement and hands the run on to the
 ///         statistics of the system (<c>SystemStats</c>), the frame sum (<c>FrameRecorder</c>), the execution trace, the metric and the spike log (<see cref="SpikeLog"/>).
-///         Commands a system recorded are applied after its run, <see cref="OnCommandsPlayingBack"/> and <see cref="OnCommandsPlayedBack"/> add the structural changes they cause to the same statistics.
+///         Commands a system of a parallel group recorded are applied later, right before a system that runs alone and when the phase ends, <see cref="OnCommandsPlayingBack"/> and <see cref="OnCommandsPlayedBack"/> add the structural changes they cause to the same statistics.
 ///         <see cref="Capture"/>, <see cref="CaptureSpikes"/> and <see cref="EndFrame"/> copy the results out for an <see cref="InspectorSession{T}"/>.
 ///     </para>
 /// </remarks>

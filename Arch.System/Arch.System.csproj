@@ -18,7 +18,7 @@
         <Authors>genaray</Authors>
         <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
         <Description>A systems framework for arch.</Description>
-        <PackageReleaseNotes>Fixed Group.Get for nested groups, systems added after Initialize are initialized, Dispose disposes all systems. New: system ordering (Group.Order, UpdateAfter, UpdateBefore), enabling and disabling systems, ISystemObserver, ParallelGroup, FixedStepGroup, CommandBufferSystem and query phases. Now references Arch 3.0.0, ParallelGroup runs on its job scheduler.</PackageReleaseNotes>
+        <PackageReleaseNotes>Fixed Group.Get for nested groups, systems added after Initialize are initialized, Dispose disposes all systems. New: system ordering (Group.Order, UpdateAfter, UpdateBefore), enabling and disabling systems, ISystemObserver, ParallelGroup, FixedStepGroup, CommandBufferSystem and query phases. Now references Arch 3.0.0, ParallelGroup runs on its job scheduler. ParallelGroup runs its systems as a dependency graph, each one as soon as the systems it conflicts with are done, instead of stage by stage (GetSchedule and DescribePlan replace DescribeStages, IParallelExecutor.For became Run). Commands recorded by systems that run at the same time are applied right before a system that runs alone and when the phase ends, no longer after each stage.</PackageReleaseNotes>
         <PackageTags>c#;.net;.net6;.net7;ecs;game;entity;gamedev; game-development; game-engine; entity-component-system; arch;</PackageTags>
 
         <PackageProjectUrl>https://github.com/genaray/Arch.Extended</PackageProjectUrl>

@@ -103,7 +103,7 @@ function nameCell(row, ctx) {
       : h('button', { class: 'name-toggle', type: 'button', 'aria-expanded': String(open), 'data-focus-key': `system-${node.name}`, onClick: toggle }, icon('chevron-down'), node.name),
     row.isGroup ? h('span', { class: 'muted kind' }, KIND_LABELS[node.kind]) : null,
     node.enabled ? null : h('span', { class: 'kind' }, note('muted', null, 'Disabled')),
-    node.blocksParallelism ? h('span', { class: 'kind' }, note('warn', 'warning', 'Runs alone', 'It does not say what it touches, so nothing runs next to it')) : null,
+    node.blocksParallelism ? h('span', { class: 'kind' }, note('warn', 'warning', 'Runs alone', 'It does not say what it touches, or is exclusive, so nothing runs next to it')) : null,
     !row.isGroup && !node.declared && !node.blocksParallelism ? h('span', { class: 'kind' }, note('muted', null, 'Touches unknown')) : null);
 }
 
