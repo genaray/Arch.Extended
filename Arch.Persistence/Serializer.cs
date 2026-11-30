@@ -406,7 +406,8 @@ public class ArchJsonSerializer : IArchSerializer
     private delegate T ReadJson<out T>(ref JsonReader reader, int length);
 
     /// <summary>
-    ///     Reads from json and turns what Utf8Json complains about into a <see cref="PersistenceException"/>.
+    ///     Reads from json and turns what Utf8Json complains about into a <see cref="PersistenceException"/>. Utf8Json can run out of its data while it builds its message for
+    ///     a text that does not end, which is an <see cref="IndexOutOfRangeException"/> and also means the data is damaged.
     /// </summary>
     private static T Read<T>(ReadOnlyMemory<byte> data, ReadJson<T> read)
     {
@@ -416,7 +417,7 @@ public class ArchJsonSerializer : IArchSerializer
             var reader = new JsonReader(segment.Array!, segment.Offset);
             return read(ref reader, data.Length);
         }
-        catch (JsonParsingException exception)
+        catch (Exception exception) when (exception is JsonParsingException or IndexOutOfRangeException)
         {
             throw new PersistenceException($"The data is not valid json: {exception.Message}", exception);
         }

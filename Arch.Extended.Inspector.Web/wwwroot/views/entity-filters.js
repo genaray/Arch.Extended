@@ -1,7 +1,7 @@
 /** The filter bar of the entity list: chips for the filters in use, and the menu that adds one. */
 
 import { h } from '../lib/dom.js';
-import { filterCommands } from '../lib/commands.js';
+import { filterCommands } from '../lib/command-palette.js';
 import { describeWhere, emptyBuilder, operatorsFor, shortName } from '../lib/entities.js';
 import { icon } from '../lib/icons.js';
 import { segmented } from '../lib/ui.js';

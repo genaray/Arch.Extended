@@ -1,14 +1,18 @@
-/** The parts every view is built from. A view decides what to show, these decide how it looks and behaves. */
+/**
+ * The parts every view is built from: panels, key figures, badges, choices, tabs, notes and the small things that tell the user what happened.
+ * A view decides what to show, these decide how it looks and behaves. Tables are in table.js.
+ */
 
 import { h } from './dom.js';
 import { icon } from './icons.js';
-import { meter, sparkline } from './charts.js';
-import { nextSort, sortRows } from './model.js';
+import { sparkline } from './charts.js';
 
 const TOAST_MS = 1600;
 
 // A trend of a few values says nothing yet, it only draws a stray line.
 const MIN_TREND_POINTS = 8;
+
+// ---- Panels and figures ----------------------------------------------------------------------------
 
 /**
  * A panel: a titled box. Panels that hold a table or a chart are flush, so the content reaches the edges.
@@ -65,54 +69,64 @@ export function badge(text, tone, { dot = false } = {}) {
 }
 
 /**
- * A choice from a list, as the browser's own select.
+ * A short remark with an icon.
+ *
+ * @param {'warn'|'muted'} tone The meaning.
+ * @param {string|null} iconName The icon in front of the text, none for null.
+ * @param {string} text The remark.
+ * @param {string} [title] More about it, shown on hover.
+ * @returns {HTMLElement} The remark.
+ */
+export function note(tone, iconName, text, title) {
+  return h('span', { class: 'note', 'data-tone': tone, title }, iconName ? icon(iconName) : null, text);
+}
+
+/**
+ * A message above the content of a panel.
+ *
+ * @param {'warn'|'danger'} tone The meaning.
+ * @param {string} text The message.
+ * @returns {HTMLElement} The banner.
+ */
+export function banner(tone, text) {
+  return h('div', { class: 'banner', 'data-tone': tone, role: 'status' }, icon('warning'), text);
+}
+
+/**
+ * What is shown in place of content that is not there, with an icon.
+ *
+ * @param {string} text What to say.
+ * @param {string} [iconName] The icon above it.
+ * @returns {HTMLElement} The message.
+ */
+export function emptyState(text, iconName) {
+  return h('div', { class: 'empty' }, iconName ? icon(iconName) : null, h('p', {}, text));
+}
+
+/**
+ * What a view shows in place of live data while a saved snapshot is shown, which has none of it.
+ *
+ * @param {string} what What the live data is, in plural: 'Metrics'.
+ * @returns {HTMLElement} The panel.
+ */
+export function snapshotNotice(what) {
+  return section({ title: what }, emptyState(`${what} are live values of the running game. A saved snapshot does not contain them.`, 'info'));
+}
+
+// ---- Choices ---------------------------------------------------------------------------------------
+
+/**
+ * A small button that is either on or off, and says so with aria-pressed.
  *
  * @param {object} options
- * @param {string} options.label What is chosen, for screen readers.
- * @param {{ value: string, label: string }[]} options.options The choices.
- * @param {string} options.value The chosen value.
- * @param {(value: string) => void} options.onChange Called with the new value.
- * @param {string} [options.focusKey] Keeps the focus on the select when the page is built again, derived from the label by default.
- * @returns {HTMLElement} The select.
+ * @param {boolean} options.pressed Whether it is on.
+ * @param {() => void} options.onClick Called when the button is pressed.
+ * @param {string} [options.title] Says what it does, shown on hover.
+ * @param {...*} children The content of the button.
+ * @returns {HTMLElement} The button.
  */
-export function select({ label, options, value, onChange, focusKey }) {
-  return h('select', {
-    class: 'select',
-    'aria-label': label,
-    'data-focus-key': focusKey ?? `select-${label}`,
-    onChange: event => onChange(event.target.value)
-  }, options.map(option => h('option', { value: option.value, selected: option.value === value }, option.label)));
-}
-
-/**
- * The option an arrow key moves to from the chosen one, wrapping around.
- *
- * @param {{ value: * }[]} options The options.
- * @param {*} value The chosen value.
- * @param {number} step 1 for the next option, -1 for the one before.
- * @returns {object} The option.
- */
-function neighbour(options, value, step) {
-  const index = options.findIndex(option => option.value === value);
-  return options[(index + step + options.length) % options.length];
-}
-
-/**
- * Makes the arrow keys move the choice of a group of options. Left and up choose the previous option, right and down the next.
- *
- * @param {{ value: * }[]} options The options.
- * @param {*} value The chosen value.
- * @param {(value: *) => void} onChange Called with the value of the new choice.
- * @returns {(event: KeyboardEvent) => void} The key listener.
- */
-function arrowKeys(options, value, onChange) {
-  return event => {
-    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
-    if (step) {
-      event.preventDefault();
-      onChange(neighbour(options, value, step).value);
-    }
-  };
+export function toggleButton({ pressed, onClick, title }, ...children) {
+  return h('button', { class: 'btn btn--sm', type: 'button', 'aria-pressed': String(pressed), title, onClick }, ...children);
 }
 
 /**
@@ -174,137 +188,50 @@ export function tabs({ label, options, value, onChange }) {
 }
 
 /**
- * A table. A column is { key, title, numeric, value, render, hint, className }:
- * value makes the column sortable and is what it sorts by, render (default: value) creates the content of a cell, numeric aligns it right.
- * With onSelect, rows can be chosen by click, Enter or the arrow keys.
+ * Makes the arrow keys move the choice of a group of options. Left and up choose the previous option, right and down the next.
  *
- * @param {object} options
- * @param {string} options.label What the table shows, for screen readers.
- * @param {object[]} options.columns The columns.
- * @param {object[]} options.rows The rows.
- * @param {{ key: string, descending: boolean }} [options.sort] The sort that is applied. Without it the rows keep their order.
- * @param {(sort: object) => void} [options.onSort] Called when a column header is clicked, which makes the sortable headers buttons.
- * @param {(row: object) => string|null} [options.rowClass] The css class of a row.
- * @param {(row: object) => Node|null} [options.rowDetail] A node that is shown below its row.
- * @param {(row: object) => void} [options.onSelect] Called when a row is chosen.
- * @param {(row: object) => string} [options.rowKey] Tells rows apart, needed with onSelect.
- * @param {string} [options.selectedKey] The key of the selected row.
- * @returns {HTMLElement} The table.
+ * @param {{ value: * }[]} options The options.
+ * @param {*} value The chosen value.
+ * @param {(value: *) => void} onChange Called with the value of the new choice.
+ * @returns {(event: KeyboardEvent) => void} The key listener.
  */
-export function dataTable({ label, columns, rows, sort, onSort, rowClass, rowDetail, onSelect, rowKey, selectedKey }) {
-  const ordered = sort ? sortRows(rows, sort, columns) : rows;
-
-  const head = h('tr', {}, columns.map(column => headerCell(column, sort, onSort)));
-  const body = ordered.flatMap(row => {
-    const key = rowKey?.(row);
-    const cells = h('tr', {
-      class: rowClass?.(row),
-      ...(onSelect ? selectableRow(row, key, selectedKey, rows, rowKey, onSelect) : {})
-    }, columns.map(column =>
-      h('td', { class: [column.numeric ? 'num' : '', column.className ?? ''].join(' ').trim() || null }, (column.render ?? column.value)(row))));
-    const detail = rowDetail?.(row);
-
-    return detail ? [cells, h('tr', { class: 'row-detail' }, h('td', { colspan: columns.length }, detail))] : [cells];
-  });
-
-  return h('div', { class: 'table-scroll' },
-    h('table', { class: 'data-table', 'aria-label': label }, h('thead', {}, head), h('tbody', {}, body)));
-}
-
-/**
- * The attributes that make a row selectable by click and by keyboard: Enter and space choose it, the arrow keys move to the next row.
- *
- * @param {object} row The row.
- * @param {string} key The key of the row.
- * @param {string} selectedKey The key of the selected row.
- * @param {object[]} rows All rows, in the order shown, which the arrow keys walk through.
- * @param {(row: object) => string} rowKey Tells rows apart.
- * @param {(row: object) => void} onSelect Called when a row is chosen.
- * @returns {object} The attributes for h.
- */
-function selectableRow(row, key, selectedKey, rows, rowKey, onSelect) {
-  const move = (step, event) => {
-    const next = rows[rows.findIndex(candidate => rowKey(candidate) === key) + step];
-    if (next) {
+function arrowKeys(options, value, onChange) {
+  return event => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    if (step) {
       event.preventDefault();
-      onSelect(next);
-    }
-  };
-
-  return {
-    'data-selectable': true,
-    tabindex: 0,
-    'aria-selected': String(key === selectedKey),
-    'data-focus-key': `row-${key}`,
-    onClick: () => onSelect(row),
-    onKeydown: event => {
-      if (event.key === 'Enter' || event.key === ' ') {
-        event.preventDefault();
-        onSelect(row);
-      } else if (event.key === 'ArrowDown') {
-        move(1, event);
-      } else if (event.key === 'ArrowUp') {
-        move(-1, event);
-      }
+      onChange(neighbour(options, value, step).value);
     }
   };
 }
 
 /**
- * The header cell of a column. A sortable one is a button that says which way the table is sorted.
+ * The option an arrow key moves to from the chosen one, wrapping around.
  *
- * @param {object} column The column.
- * @param {object} sort The current sort.
- * @param {(sort: object) => void} onSort Called when the header is clicked.
- * @returns {HTMLElement} The cell.
+ * @param {{ value: * }[]} options The options.
+ * @param {*} value The chosen value.
+ * @param {number} step 1 for the next option, -1 for the one before.
+ * @returns {object} The option.
  */
-function headerCell(column, sort, onSort) {
-  const sortable = Boolean(column.value && onSort);
-  const active = sortable && sort?.key === column.key;
-  const ariaSort = active ? (sort.descending ? 'descending' : 'ascending') : sortable ? 'none' : null;
-
-  return h('th', { scope: 'col', class: column.numeric ? 'num' : null, title: column.hint, 'aria-sort': ariaSort },
-    sortable
-      ? h('button', { class: 'sort-button', type: 'button', 'data-focus-key': `sort-${column.key}`, onClick: () => onSort(nextSort(sort, column.key)) },
-          column.title, active ? icon(sort.descending ? 'arrow-down' : 'arrow-up') : null)
-      : column.title);
+function neighbour(options, value, step) {
+  const index = options.findIndex(option => option.value === value);
+  return options[(index + step + options.length) % options.length];
 }
 
 /**
- * A short remark with an icon.
+ * Adds a value to a set, or removes it if it is in there already. Used for what the user opens and closes.
  *
- * @param {'warn'|'muted'} tone The meaning.
- * @param {string|null} iconName The icon in front of the text, none for null.
- * @param {string} text The remark.
- * @param {string} [title] More about it, shown on hover.
- * @returns {HTMLElement} The remark.
+ * @param {Set} set The set to change.
+ * @param {*} value The value to toggle.
  */
-export function note(tone, iconName, text, title) {
-  return h('span', { class: 'note', 'data-tone': tone, title }, iconName ? icon(iconName) : null, text);
+export function toggleMember(set, value) {
+  if (!set.delete(value)) {
+    set.add(value);
+  }
 }
 
-/**
- * A bar and the number it stands for.
- *
- * @param {number} ratio The filled share from zero to one.
- * @param {string} label The number as text.
- * @param {string} [tone] The color of the bar, see meter.
- * @returns {HTMLElement} The cell content.
- */
-export function meterCell(ratio, label, tone) {
-  return h('div', { class: 'meter-row' }, meter(ratio, { tone }), h('span', { class: 'meter-label' }, label));
-}
 
-/**
- * What is shown in place of content that is not there, with an icon.
- *
- * @param {string} text What to say.
- * @param {string} [iconName] The icon above it.
- * @returns {HTMLElement} The message.
- */
-export function emptyState(text, iconName) {
-  return h('div', { class: 'empty' }, iconName ? icon(iconName) : null, h('p', {}, text));
-}
+// ---- Copying and saving ----------------------------------------------------------------------------
 
 /**
  * A block of code with a button that copies it.
@@ -363,16 +290,6 @@ export function saveFile(name, text, type = 'application/json') {
 }
 
 /**
- * What a view shows in place of live data while a saved snapshot is shown, which has none of it.
- *
- * @param {string} what What the live data is, in plural: 'Metrics'.
- * @returns {HTMLElement} The panel.
- */
-export function snapshotNotice(what) {
-  return section({ title: what }, emptyState(`${what} are live values of the running game. A saved snapshot does not contain them.`, 'info'));
-}
-
-/**
  * Copies a text and says so.
  *
  * @param {string} text The text.
@@ -386,6 +303,8 @@ export async function copy(text) {
     toast('Copying is not allowed here, select the text instead');
   }
 }
+
+// ---- Feedback --------------------------------------------------------------------------------------
 
 let toastTimer;
 

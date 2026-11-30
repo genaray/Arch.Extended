@@ -1,5 +1,4 @@
 using Arch.Core;
-using Arch.Core.Extensions.Dangerous;
 using Utf8Json;
 
 namespace Arch.Persistence;
@@ -56,12 +55,11 @@ internal static class JsonFormat
         WriteComponentTable(ref writer, ComponentTypes.Describe(export.Components));
 
         WriteProperty(ref writer, "recycled");
-        var freeIds = world.GetRecycledEntityIds();
         writer.WriteBeginArray();
-        for (var index = 0; index < freeIds.Count; index++)
+        for (var index = 0; index < export.FreeIds.Count; index++)
         {
             WriteItemSeparator(ref writer, index);
-            var (id, version) = freeIds[index];
+            var (id, version) = export.FreeIds[index];
             WritePair(ref writer, id, version);
         }
 
@@ -233,7 +231,7 @@ internal static class JsonFormat
         var chunk = restorer.CreateChunk(entities.Count, capacity);
         for (var index = 0; index < entities.Count; index++)
         {
-            chunk.Entities[index] = DangerousEntityExtensions.CreateEntityStruct(entities[index].Id, 0, entities[index].Version);
+            restorer.SetEntity(chunk, index, entities[index].Id, entities[index].Version);
         }
 
         ExpectProperty(ref reader, "data");
@@ -258,7 +256,7 @@ internal static class JsonFormat
     /// <exception cref="ArgumentException">If the entity does not exist in the world.</exception>
     public static byte[] WriteEntity(World world, Entity entity, IJsonFormatterResolver resolver)
     {
-        var types = EntityComponents.Of(world, entity);
+        var types = ComponentTypes.Of(world, entity);
         var writer = new JsonWriter();
 
         WriteHeader(ref writer, EntityFormat);
@@ -270,7 +268,7 @@ internal static class JsonFormat
         for (var index = 0; index < types.Length; index++)
         {
             WriteItemSeparator(ref writer, index);
-            ComponentCodec.For(types[index].Type).WriteJson(EntityComponents.ValueOf(world, entity, types[index]), 1, ref writer, resolver);
+            ComponentCodec.For(types[index].Type).WriteJson(world, entity, ref writer, resolver);
         }
 
         writer.WriteEndArray();
@@ -279,7 +277,7 @@ internal static class JsonFormat
     }
 
     /// <summary>
-    ///     Reads a single entity and creates it in a world. It gets a new id.
+    ///     Reads a single entity and creates it in a world. It gets a new id. If the data is damaged the entity is destroyed again.
     /// </summary>
     /// <param name="reader">The <see cref="JsonReader"/>.</param>
     /// <param name="world">The <see cref="World"/>.</param>
@@ -292,19 +290,27 @@ internal static class JsonFormat
 
         ExpectProperty(ref reader, "components");
         var types = componentTypes.Resolve(ReadComponentTable(ref reader));
-        var values = types.Select(type => Array.CreateInstance(type.Type, 1)).ToArray();
+        var entity = world.Create(types);
 
-        ExpectProperty(ref reader, "data");
-        reader.ReadIsBeginArrayWithVerify();
-        for (var index = 0; index < types.Length; index++)
+        try
         {
-            ReadItemSeparator(ref reader, index);
-            ComponentCodec.For(types[index].Type).ReadJson(ref reader, values[index], 1, resolver);
-        }
+            ExpectProperty(ref reader, "data");
+            reader.ReadIsBeginArrayWithVerify();
+            for (var index = 0; index < types.Length; index++)
+            {
+                ReadItemSeparator(ref reader, index);
+                ComponentCodec.For(types[index].Type).ReadJson(ref reader, world, entity, resolver);
+            }
 
-        reader.ReadIsEndArrayWithVerify();
-        reader.ReadIsEndObjectWithVerify();
-        return EntityComponents.Create(world, types, values);
+            reader.ReadIsEndArrayWithVerify();
+            reader.ReadIsEndObjectWithVerify();
+            return entity;
+        }
+        catch
+        {
+            world.Destroy(entity);
+            throw;
+        }
     }
 
     /// <summary>

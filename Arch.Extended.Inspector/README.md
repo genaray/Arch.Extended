@@ -45,7 +45,7 @@ The dashboard is plain JavaScript embedded in the assembly, it needs no build st
 | Endpoint | Serves |
 |---|---|
 | `GET /` | The dashboard |
-| `GET /api/state` | The state as JSON, see `StateDto`, with the history of the last minutes |
+| `GET /api/state` | The state as JSON, see `StateDto`, with the history of the last minutes. It has an `ETag`, a request with `If-None-Match` gets `304` without a body until a new state is published |
 | `GET /api/entities` | A page of entities: `with`, `any` and `without` take full component type names, `where` filters by a value and is written `Component\|Field\|operator\|value` (repeat it for more), `skip` and `take` page. `400` with the reason if a filter makes no sense |
 | `GET /api/fields?component=` | The fields of a component that `where` can use: numbers, booleans, enums and texts, also inside nested structs |
 | `GET /api/entities/{id}/{version}` | One entity with all its components, `404` if it does not exist (anymore) |

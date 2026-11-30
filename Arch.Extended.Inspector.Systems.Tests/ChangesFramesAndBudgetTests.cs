@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Diagnostics;
 using Arch.Core;
 using Arch.Extended.Inspector.Analysis;
 using Arch.Extended.Inspector.Monitoring;
@@ -252,11 +253,13 @@ internal sealed class FrameTests
         root.Initialize();
         profiler.EndFrame(TimeSpan.Zero);
 
+        var clock = Stopwatch.StartNew();
         RunUpdate(root);
+        var elapsed = clock.Elapsed;
         var frame = profiler.EndFrame(TimeSpan.Zero);
 
         Assert.That(profiler.FrameSystems, Is.EqualTo(new[] { nameof(DeclaredSystem) }));
-        Assert.That(frame.Work, Is.LessThan(TimeSpan.FromMilliseconds(9)), "5 ms, not 5 ms three times");
+        Assert.That(frame.Work, Is.LessThanOrEqualTo(elapsed), "the system ran once, its time can not be more than the time the whole update took");
     }
 
     [Test]

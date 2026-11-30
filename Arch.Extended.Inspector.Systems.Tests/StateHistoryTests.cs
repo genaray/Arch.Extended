@@ -144,7 +144,7 @@ internal sealed class StateHistoryTests
 
     private static SystemNode Node(string name, SystemKind kind, params SystemNode[] children)
     {
-        return new SystemNode(name, typeof(object), kind, true, null, false, Array.Empty<SystemWait>(), children);
+        return new SystemNode(name, typeof(object), kind, true, null, false, children);
     }
 
     private static SystemTiming Timing(string name, long count, double totalMs, SystemPhase phase = SystemPhase.Update, long measured = 0, long allocated = 0)

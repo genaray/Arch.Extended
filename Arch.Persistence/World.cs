@@ -8,9 +8,21 @@ namespace Arch.Persistence;
 ///     collects what the formats need to know before they write a world: its archetypes and the table of the component types they use.
 /// </summary>
 /// <remarks>
-///     Archetypes refer to component types by their position in the table, never by the id Arch gave them, see <see cref="ComponentEntry"/>.
-///     Nothing of the entities is copied, the formats write the arrays of the chunks as they are. What is allocated depends on the number of archetypes,
-///     not on the number of entities.
+///     <para>
+///         Archetypes refer to component types by their position in the table, never by the id Arch gave them, see <see cref="ComponentEntry"/>.
+///         Nothing of the entities is copied, the formats write the arrays of the chunks as they are. What is allocated depends on the number of archetypes,
+///         not on the number of entities.
+///     </para>
+///     <para>
+///         This and <see cref="WorldRestorer"/> are the only places that know how Arch lays a world out. What they rely on, so that an upgrade of Arch is a review of these lists:
+///         <list type="bullet">
+///             <item><description><c>World.Archetypes</c> lists every archetype of the world, and <c>Archetype.Signature.Components</c> its component types in a fixed order.</description></item>
+///             <item><description><c>DangerousWorldExtensions.GetRecycledEntityIds</c> returns the ids of destroyed entities with the version their next entity gets, in the order they are given out again.</description></item>
+///             <item><description><c>World.BaseChunkSize</c> and <c>World.BaseChunkEntityCount</c> are what the chunks of the world were sized with.</description></item>
+///             <item><description>The formats read a chunk through <c>Archetype.ChunkCount</c> and <c>GetChunk</c>, and <c>Chunk.Count</c>, <c>Capacity</c>, <c>Entities</c> and <c>GetArray</c>,
+///             where <c>Entities</c> and the arrays hold at least <c>Count</c> items, from the first.</description></item>
+///         </list>
+///     </para>
 /// </remarks>
 internal sealed class WorldExport
 {
@@ -37,6 +49,7 @@ internal sealed class WorldExport
         }
 
         Components = components.ToArray();
+        FreeIds = world.GetRecycledEntityIds();
     }
 
     /// <summary>
@@ -48,6 +61,11 @@ internal sealed class WorldExport
     ///     The component types of all archetypes, each once, in the order they are met in. This is the table the data starts with.
     /// </summary>
     public ComponentType[] Components { get; }
+
+    /// <summary>
+    ///     The ids of destroyed entities and the versions their next entities get, in the order they are given out again.
+    /// </summary>
+    public IReadOnlyList<(int Id, int Version)> FreeIds { get; }
 
     /// <summary>
     ///     The position of a component type in <see cref="Components"/>.
@@ -74,6 +92,23 @@ internal sealed class WorldExport
 ///         A world is not made of public parts, so this relies on <c>Arch.Core.Extensions.Dangerous</c> which is meant for exactly that.
 ///         What it keeps right is what the world itself needs to work: every entity knows its archetype, its place in it and its version,
 ///         so that <see cref="Arch.Core.World.IsAlive(Entity)"/> is true for it, and the ids of destroyed entities are given out again with the right version.
+///     </para>
+///     <para>
+///         What it relies on, so that an upgrade of Arch is a review of this list. <c>ArchCompatibilityTests</c> checks every item:
+///         <list type="bullet">
+///             <item><description><c>World.Create(chunkSizeInBytes, minimumAmountOfEntitiesPerChunk)</c> makes an empty world with that chunk layout, which <c>BaseChunkSize</c> and <c>BaseChunkEntityCount</c> give back.</description></item>
+///             <item><description><c>DangerousArchetypeExtensions.CreateArchetype</c> makes an archetype that is not in a world yet. Its <c>EntitiesPerChunk</c> is how many entities fit into a chunk of it,
+///             which is compared with what the data says to notice that components or the chunk size changed.</description></item>
+///             <item><description><c>Archetype.Chunks.Clear</c> drops the chunk a new archetype makes itself, <c>SetCount</c> says how many chunks there are (Arch counts the index of the last one, which is why it is one less),
+///             <c>SetChunks</c> hands over the chunks, <c>SetEntities</c> the number of entities in them, and <c>GetLookupArray</c> is what a chunk needs to find the array of a component.</description></item>
+///             <item><description><c>DangerousChunkExtensions.CreateChunk</c> makes a chunk of a capacity with an array for every component and an array of entities, and <c>SetSize</c> says how many of them are used.
+///             <c>Chunk.Entity</c> and <c>Chunk.Entities</c> give those entities.</description></item>
+///             <item><description><c>DangerousEntityExtensions.CreateEntityStruct</c> makes an <see cref="Entity"/> of an id, a world and a version without creating it in the world.</description></item>
+///             <item><description><c>DangerousWorldExtensions.EnsureCapacity</c> makes room in the entity table for an id, <c>GetEntityDataArray</c> is that table, and <c>EntityData</c> and <c>Slot</c> are what it holds for an entity:
+///             its archetype, its chunk and place in it, and its version.</description></item>
+///             <item><description><c>DangerousWorldExtensions.SetRecycledEntityIds</c> sets the ids that are given out again, and <c>SetArchetypes</c> adds the archetypes to the world:
+///             it also finds them again by their signature, and adds their entities and chunk capacity to <c>World.Size</c> and <c>World.Capacity</c>.</description></item>
+///         </list>
 ///     </para>
 /// </remarks>
 internal sealed class WorldRestorer
@@ -162,7 +197,7 @@ internal sealed class WorldRestorer
 
     /// <summary>
     ///     Creates the next chunk of the archetype, to be filled by whoever reads it: its entities and its arrays of components.
-    ///     The entities are read with the id and the version, <see cref="AddChunk"/> gives them the world.
+    ///     Its entities are set with <see cref="SetEntity"/>.
     /// </summary>
     /// <param name="count">How many entities the chunk holds.</param>
     /// <param name="capacity">How many fit into it.</param>
@@ -188,6 +223,18 @@ internal sealed class WorldRestorer
     }
 
     /// <summary>
+    ///     Sets an entity of a chunk made by <see cref="CreateChunk"/>. It belongs to the world that is built, whichever world the data was saved from.
+    /// </summary>
+    /// <param name="chunk">The chunk made by <see cref="CreateChunk"/>.</param>
+    /// <param name="index">The place of the entity in the chunk.</param>
+    /// <param name="id">The id of the entity.</param>
+    /// <param name="version">The version of the entity.</param>
+    public void SetEntity(Chunk chunk, int index, int id, int version)
+    {
+        chunk.Entities[index] = DangerousEntityExtensions.CreateEntityStruct(id, World.Id, version);
+    }
+
+    /// <summary>
     ///     Adds a chunk that was filled: the world is told where each of its entities is, then the chunk is kept until <see cref="EndArchetype"/>.
     /// </summary>
     /// <param name="chunk">The chunk made by <see cref="CreateChunk"/>.</param>
@@ -200,9 +247,7 @@ internal sealed class WorldRestorer
 
         for (var index = 0; index < count; index++)
         {
-            ref var entity = ref chunk.Entity(index);
-            entity = DangerousEntityExtensions.CreateEntityStruct(entity.Id, World.Id, entity.Version);
-            Register(entity, chunkIndex, index);
+            Register(chunk.Entity(index), chunkIndex, index);
         }
 
         _chunks.Add(chunk);

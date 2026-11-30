@@ -1,10 +1,9 @@
 /** The metrics: how to connect the inspector to Prometheus, OpenTelemetry and dotnet-counters, and a table of everything it exports. */
 
 import { h } from '../lib/dom.js';
-import { number } from '../lib/format.js';
-import { toggleMember } from '../lib/model.js';
-import { formatValue, summarize, unitName } from '../lib/units.js';
-import { codeBlock, copyButton, dataTable, downloadLink, emptyState, section, segmented, snapshotNotice } from '../lib/ui.js';
+import { formatValue, number, summarize, unitName } from '../lib/format.js';
+import { dataTable } from '../lib/table.js';
+import { codeBlock, copyButton, downloadLink, emptyState, section, segmented, snapshotNotice, toggleMember } from '../lib/ui.js';
 
 const DEFAULT_METER = 'Arch.Extended.Inspector';
 

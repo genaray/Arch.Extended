@@ -7,8 +7,9 @@
 
 import { h } from '../lib/dom.js';
 import { ms } from '../lib/format.js';
-import { spikeCause } from '../lib/spikes.js';
-import { duration, locate, spanAt, spikeAt, toTime } from '../lib/timeline-model.js';
+import { spikeCause } from '../lib/health.js';
+import { locate, spanAt, spikeAt } from '../lib/timeline-lanes.js';
+import { duration, toTime } from '../lib/timeline-view.js';
 import { AXIS_HEIGHT, paintTimeline, plotOf } from './timeline-paint.js';
 
 const ZOOM_STEP = 0.8;

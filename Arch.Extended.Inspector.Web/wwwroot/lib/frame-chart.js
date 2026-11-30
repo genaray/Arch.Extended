@@ -1,27 +1,23 @@
 /**
- * One bar for every frame: the colored part is what the systems did, the grey part is the rest of the frame. A click on a bar selects the frame.
- *
- * The page is built again every time the game reports, so the element is replaced all the time. The frame under the pointer is kept at module level,
- * so the highlight and the tooltip survive that.
+ * The chart of the latest frames: one bar for every frame. The colored part is what the systems did, the grey part is the rest of the frame,
+ * a red cap marks a hitch, and a click on a bar selects the frame. It shares the canvas helpers of charts.js.
  */
 
 import { h } from './dom.js';
-import { CHART_FONT, prepareCanvas } from './canvas.js';
-import { FRAME_BUDGET_MS, OUTSIDE_SYSTEMS, barLayout, breakdown, frameAt, frameStats, isHitch } from './frames.js';
-import { clock, niceTicks, timeTickIndexes } from './timeseries.js';
+import { barLayout, clock, frameAt, niceTicks } from './chart-math.js';
+import { FALLBACK_WIDTH, HEADROOM, paintDashedLine, paintTimeAxis, paintValueAxis } from './charts.js';
 import { ms } from './format.js';
-import { vizColor, vizVar } from './palette.js';
+import { FRAME_BUDGET_MS, OUTSIDE_SYSTEMS, breakdown, frameStats, isHitch } from './health.js';
+import { CHART_FONT, prepareCanvas, vizColor, vizVar } from './theme.js';
 
-const PADDING = { top: 10, right: 12, bottom: 24, left: 52 };
-const FALLBACK_WIDTH = 600;
-const HEADROOM = 1.05;
-const LABEL_GAP = 8;
-const TIME_LABELS = 4;
-const BUDGET_DASH = [5, 4];
+const FRAME_PADDING = { top: 10, right: 12, bottom: 24, left: 52 };
+const FRAME_TIME_LABELS = 4;
 const HITCH_CAP_HEIGHT = 3;
 const HOVER_OUTLINE_WIDTH = 1.5;
 
-let hovered = null;
+// The page is built again every time the game reports, so the element is replaced all the time. The frame under the pointer is kept at module level,
+// so the highlight and the tooltip survive that.
+let hoveredFrame = null;
 
 /**
  * The chart of the latest frames.
@@ -43,21 +39,22 @@ export function frameChart(frames, { height = 260, onSelect }) {
 
   const model = { frames, height, median: frameStats(frames.intervalMs).medianMs };
   const draw = () => {
-    paint(canvas, element.clientWidth || FALLBACK_WIDTH, model, hovered);
-    describe(tooltip, element, model, hovered);
+    paintFrames(canvas, element.clientWidth || FALLBACK_WIDTH, model, hoveredFrame);
+    describeFrame(tooltip, element, model, hoveredFrame);
   };
 
   canvas.addEventListener('pointermove', event => {
-    hovered = frameAt(event.clientX - canvas.getBoundingClientRect().left, frames.times.length, plotOf(canvas.getBoundingClientRect().width));
+    const bounds = canvas.getBoundingClientRect();
+    hoveredFrame = frameAt(event.clientX - bounds.left, frames.times.length, framePlot(bounds.width));
     draw();
   });
   canvas.addEventListener('pointerleave', () => {
-    hovered = null;
+    hoveredFrame = null;
     draw();
   });
   canvas.addEventListener('click', () => {
-    if (hovered !== null) {
-      onSelect(hovered);
+    if (hoveredFrame !== null) {
+      onSelect(hoveredFrame);
     }
   });
 
@@ -71,8 +68,8 @@ export function frameChart(frames, { height = 260, onSelect }) {
  * @param {number} width The width of the chart.
  * @returns {{ left: number, width: number }} The plot.
  */
-function plotOf(width) {
-  return { left: PADDING.left, width: Math.max(1, width - PADDING.left - PADDING.right) };
+function framePlot(width) {
+  return { left: FRAME_PADDING.left, width: Math.max(1, width - FRAME_PADDING.left - FRAME_PADDING.right) };
 }
 
 /**
@@ -83,41 +80,19 @@ function plotOf(width) {
  * @param {{ frames: object, height: number, median: number }} model What to draw.
  * @param {number|null} hover The frame under the pointer.
  */
-function paint(canvas, width, { frames, height, median }, hover) {
+function paintFrames(canvas, width, { frames, height, median }, hover) {
   const { context, styles, color } = prepareCanvas(canvas, width, height);
-  const plot = plotOf(width);
-  const area = { top: PADDING.top, height: height - PADDING.top - PADDING.bottom };
+  const plot = framePlot(width);
+  const area = { top: FRAME_PADDING.top, height: height - FRAME_PADDING.top - FRAME_PADDING.bottom };
   const { ticks, top } = niceTicks(Math.max(...frames.intervalMs, FRAME_BUDGET_MS) * HEADROOM);
   const y = value => area.top + area.height - (value / top) * area.height;
+  const step = plot.width / frames.times.length;
 
   context.font = CHART_FONT;
-  paintScale(context, color, { ticks, y, plot, width });
-  paintTimes(context, color, frames.times, plot, area);
+  paintValueAxis(context, color, ticks, ms, { left: plot.left, width: plot.width, y });
+  paintTimeAxis(context, color, frames.times, FRAME_TIME_LABELS, { x: index => plot.left + (index + 0.5) * step, bottom: area.top + area.height });
   paintBars(context, styles, color, { frames, plot, y, median, hover });
-  paintBudget(context, color, plot, y);
-}
-
-/** The horizontal grid lines with the time of each at the left. */
-function paintScale(context, color, { ticks, y, plot, width }) {
-  context.textAlign = 'right';
-  context.textBaseline = 'middle';
-  for (const tick of ticks) {
-    context.fillStyle = color('--line');
-    context.fillRect(plot.left, Math.round(y(tick)), width - PADDING.right - plot.left, 1);
-    context.fillStyle = color('--text-faint');
-    context.fillText(ms(tick), plot.left - LABEL_GAP, y(tick));
-  }
-}
-
-/** The times below the bars. The first label is aligned to the left and the last one to the right, so none is cut off. */
-function paintTimes(context, color, times, plot, area) {
-  context.textBaseline = 'top';
-  const step = plot.width / times.length;
-  for (const index of timeTickIndexes(times.length, TIME_LABELS)) {
-    context.fillStyle = color('--text-faint');
-    context.textAlign = index === 0 ? 'left' : index === times.length - 1 ? 'right' : 'center';
-    context.fillText(clock(times[index]), plot.left + (index + 0.5) * step, area.top + area.height + LABEL_GAP);
-  }
+  paintDashedLine(context, color, plot.left, plot.left + plot.width, y(FRAME_BUDGET_MS));
 }
 
 /** The systems stacked from the bottom, the rest of the frame in grey on top, and a red cap on a frame that was a hitch. */
@@ -152,18 +127,6 @@ function paintBars(context, styles, color, { frames, plot, y, median, hover }) {
   });
 }
 
-/** The dashed line of the frame time that 60 frames per second allow. */
-function paintBudget(context, color, plot, y) {
-  context.setLineDash(BUDGET_DASH);
-  context.strokeStyle = color('--danger');
-  context.lineWidth = 1;
-  context.beginPath();
-  context.moveTo(plot.left, y(FRAME_BUDGET_MS));
-  context.lineTo(plot.left + plot.width, y(FRAME_BUDGET_MS));
-  context.stroke();
-  context.setLineDash([]);
-}
-
 /**
  * Fills the tooltip for the frame under the pointer and puts it next to the bar, or hides it.
  *
@@ -172,14 +135,14 @@ function paintBudget(context, color, plot, y) {
  * @param {{ frames: object, median: number }} model What is drawn.
  * @param {number|null} index The frame under the pointer.
  */
-function describe(tooltip, element, { frames, median }, index) {
+function describeFrame(tooltip, element, { frames, median }, index) {
   tooltip.hidden = index === null;
   if (index === null) {
     return;
   }
 
   const interval = frames.intervalMs[index];
-  const step = plotOf(element.clientWidth || FALLBACK_WIDTH).width / frames.times.length;
+  const step = framePlot(element.clientWidth || FALLBACK_WIDTH).width / frames.times.length;
 
   tooltip.replaceChildren(
     h('div', { class: 'chart-tooltip-time' }, `${clock(frames.times[index])} · ${ms(interval)}${isHitch(interval, median) ? ' · hitch' : ''}`),
@@ -190,6 +153,6 @@ function describe(tooltip, element, { frames, median }, index) {
     frames.startUs[index] === null ? h('div', { class: 'faint' }, 'Older than the timeline reaches') : h('div', { class: 'faint' }, 'Click to see it in the timeline'));
 
   const room = element.clientWidth - tooltip.offsetWidth - 8;
-  tooltip.style.left = `${Math.max(8, Math.min(PADDING.left + (index + 0.5) * step + 14, room))}px`;
+  tooltip.style.left = `${Math.max(8, Math.min(FRAME_PADDING.left + (index + 0.5) * step + 14, room))}px`;
   tooltip.style.top = '8px';
 }

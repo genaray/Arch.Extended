@@ -2,7 +2,6 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.Text;
 using Arch.Core;
-using Arch.Core.Extensions.Dangerous;
 using MessagePack;
 
 namespace Arch.Persistence;
@@ -73,9 +72,8 @@ internal static class BinaryFormat
         output.WriteInt32(world.BaseChunkEntityCount);
         WriteComponentTable(output, ComponentTypes.Describe(export.Components));
 
-        var freeIds = world.GetRecycledEntityIds();
-        output.WriteInt32(freeIds.Count);
-        foreach (var (id, version) in freeIds)
+        output.WriteInt32(export.FreeIds.Count);
+        foreach (var (id, version) in export.FreeIds)
         {
             output.WriteInt32(id);
             output.WriteInt32(version);
@@ -180,7 +178,7 @@ internal static class BinaryFormat
             var count = input.ReadInt32();
             var capacity = input.ReadInt32();
             var chunk = restorer.CreateChunk(count, capacity);
-            ReadEntities(input, chunk.Entities, count);
+            ReadEntities(input, restorer, chunk, count);
 
             foreach (var type in types)
             {
@@ -203,21 +201,21 @@ internal static class BinaryFormat
     /// <exception cref="ArgumentException">If the entity does not exist in the world.</exception>
     public static void WriteEntity(BinaryOutput output, World world, Entity entity, MessagePackSerializerOptions options)
     {
-        var types = EntityComponents.Of(world, entity);
+        var types = ComponentTypes.Of(world, entity);
 
         WriteHeader(output, EntityKind);
         WriteComponentTable(output, ComponentTypes.Describe(types));
 
         foreach (var type in types)
         {
-            ComponentCodec.For(type.Type).WriteBinary(EntityComponents.ValueOf(world, entity, type), 1, output, options);
+            ComponentCodec.For(type.Type).WriteBinary(world, entity, output, options);
         }
 
         WriteEnd(output);
     }
 
     /// <summary>
-    ///     Reads a single entity and creates it in a world. It gets a new id.
+    ///     Reads a single entity and creates it in a world. It gets a new id. If the data is damaged the entity is destroyed again.
     /// </summary>
     /// <param name="input">The <see cref="BinaryInput"/>.</param>
     /// <param name="world">The <see cref="World"/>.</param>
@@ -229,15 +227,23 @@ internal static class BinaryFormat
         ReadHeader(input, EntityKind);
 
         var types = componentTypes.Resolve(ReadComponentTable(input));
-        var values = types.Select(type => Array.CreateInstance(type.Type, 1)).ToArray();
+        var entity = world.Create(types);
 
-        for (var index = 0; index < types.Length; index++)
+        try
         {
-            ComponentCodec.For(types[index].Type).ReadBinary(input, values[index], 1, options);
-        }
+            foreach (var type in types)
+            {
+                ComponentCodec.For(type.Type).ReadBinary(input, world, entity, options);
+            }
 
-        ReadEnd(input);
-        return EntityComponents.Create(world, types, values);
+            ReadEnd(input);
+            return entity;
+        }
+        catch
+        {
+            world.Destroy(entity);
+            throw;
+        }
     }
 
     /// <summary>
@@ -325,16 +331,17 @@ internal static class BinaryFormat
     }
 
     /// <summary>
-    ///     Reads the id and the version of entities into an array. The world of the entities is left at zero.
+    ///     Reads the id and the version of the entities of a chunk, the mirror of <see cref="WriteEntities"/>.
     /// </summary>
-    private static void ReadEntities(BinaryInput input, Entity[] entities, int count)
+    private static void ReadEntities(BinaryInput input, WorldRestorer restorer, Chunk chunk, int count)
     {
         var bytes = input.ReadBytes(checked(count * EntityBytes));
         for (var index = 0; index < count; index++)
         {
-            entities[index] = DangerousEntityExtensions.CreateEntityStruct(
+            restorer.SetEntity(
+                chunk,
+                index,
                 BinaryPrimitives.ReadInt32LittleEndian(bytes.Slice(index * EntityBytes)),
-                0,
                 BinaryPrimitives.ReadInt32LittleEndian(bytes.Slice(index * EntityBytes + sizeof(int))));
         }
     }

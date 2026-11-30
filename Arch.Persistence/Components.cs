@@ -112,6 +112,20 @@ internal sealed class ComponentTypes
     }
 
     /// <summary>
+    ///     The component types of an entity.
+    /// </summary>
+    /// <exception cref="ArgumentException">If the entity does not exist in the world.</exception>
+    public static ComponentType[] Of(World world, Entity entity)
+    {
+        if (!world.IsAlive(entity))
+        {
+            throw new ArgumentException($"The entity {entity.Id} does not exist in the world, it can not be saved.", nameof(entity));
+        }
+
+        return world.GetArchetype(entity).Signature.Components.ToArray();
+    }
+
+    /// <summary>
     ///     Describes the types of a world or entity as entries, to save them.
     /// </summary>
     public static ComponentEntry[] Describe(IReadOnlyList<ComponentType> types)
@@ -164,12 +178,13 @@ internal sealed class ComponentTypes
 
 /// <summary>
 ///     The <see cref="ComponentCodec"/> class
-///     reads and writes the components of one type, which Arch keeps in arrays. There is one for every component type, made when it is first needed.
+///     reads and writes the components of one type, either the arrays in which Arch keeps them or the component of a single entity. There is one for every component type, made when it is first needed.
 /// </summary>
 /// <remarks>
 ///     A component that holds no references is a plain block of memory, and is written and read as one. That is what makes saving millions of entities fast.
 ///     A component that holds references, for example a string, can not be copied, it is written one by one through the formatters of MessagePack and Utf8Json.
 ///     Those are also where formatters for custom component types come in.
+///     The component of an entity is read and written where it is in the world, as an array of one, so nothing is boxed or copied on the way.
 /// </remarks>
 internal abstract class ComponentCodec
 {
@@ -211,6 +226,34 @@ internal abstract class ComponentCodec
     ///     Reads a JSON array of components into the first places of an array.
     /// </summary>
     public abstract void ReadJson(ref JsonReader reader, Array values, int count, IJsonFormatterResolver resolver);
+
+    /// <summary>
+    ///     Writes the component of an entity in the binary format, the same as an array of one.
+    /// </summary>
+    /// <param name="world">The <see cref="World"/>.</param>
+    /// <param name="entity">The <see cref="Entity"/>, which has the component.</param>
+    /// <param name="output">The <see cref="BinaryOutput"/>.</param>
+    /// <param name="options">The <see cref="MessagePackSerializerOptions"/>, for components that are not plain memory.</param>
+    public abstract void WriteBinary(World world, Entity entity, BinaryOutput output, MessagePackSerializerOptions options);
+
+    /// <summary>
+    ///     Reads a component of the binary format into an entity, the same as an array of one.
+    /// </summary>
+    /// <param name="input">The <see cref="BinaryInput"/>.</param>
+    /// <param name="world">The <see cref="World"/>.</param>
+    /// <param name="entity">The <see cref="Entity"/>, which has the component.</param>
+    /// <param name="options">The <see cref="MessagePackSerializerOptions"/>, for components that are not plain memory.</param>
+    public abstract void ReadBinary(BinaryInput input, World world, Entity entity, MessagePackSerializerOptions options);
+
+    /// <summary>
+    ///     Writes the component of an entity as a JSON array of one.
+    /// </summary>
+    public abstract void WriteJson(World world, Entity entity, ref JsonWriter writer, IJsonFormatterResolver resolver);
+
+    /// <summary>
+    ///     Reads a JSON array of one component into an entity.
+    /// </summary>
+    public abstract void ReadJson(ref JsonReader reader, World world, Entity entity, IJsonFormatterResolver resolver);
 }
 
 /// <summary>
@@ -230,20 +273,77 @@ internal sealed class ComponentCodec<T> : ComponentCodec
     /// <inheritdoc />
     public override void WriteBinary(Array values, int count, BinaryOutput output, MessagePackSerializerOptions options)
     {
-        var components = (T[])values;
-        if (count == 0)
+        WriteBinary(((T[])values).AsSpan(0, count), output, options);
+    }
+
+    /// <inheritdoc />
+    public override void ReadBinary(BinaryInput input, Array values, int count, MessagePackSerializerOptions options)
+    {
+        ReadBinary(input, ((T[])values).AsSpan(0, count), options);
+    }
+
+    /// <inheritdoc />
+    public override void WriteJson(Array values, int count, ref JsonWriter writer, IJsonFormatterResolver resolver)
+    {
+        WriteJson(((T[])values).AsSpan(0, count), ref writer, resolver);
+    }
+
+    /// <inheritdoc />
+    public override void ReadJson(ref JsonReader reader, Array values, int count, IJsonFormatterResolver resolver)
+    {
+        ReadJson(ref reader, ((T[])values).AsSpan(0, count), resolver);
+    }
+
+    /// <inheritdoc />
+    public override void WriteBinary(World world, Entity entity, BinaryOutput output, MessagePackSerializerOptions options)
+    {
+        WriteBinary(OneOf(world, entity), output, options);
+    }
+
+    /// <inheritdoc />
+    public override void ReadBinary(BinaryInput input, World world, Entity entity, MessagePackSerializerOptions options)
+    {
+        ReadBinary(input, OneOf(world, entity), options);
+    }
+
+    /// <inheritdoc />
+    public override void WriteJson(World world, Entity entity, ref JsonWriter writer, IJsonFormatterResolver resolver)
+    {
+        WriteJson(OneOf(world, entity), ref writer, resolver);
+    }
+
+    /// <inheritdoc />
+    public override void ReadJson(ref JsonReader reader, World world, Entity entity, IJsonFormatterResolver resolver)
+    {
+        ReadJson(ref reader, OneOf(world, entity), resolver);
+    }
+
+    /// <summary>
+    ///     The component of an entity as a span of one, so that it is read and written where it is.
+    /// </summary>
+    private static Span<T> OneOf(World world, Entity entity)
+    {
+        return MemoryMarshal.CreateSpan(ref world.Get<T>(entity), 1);
+    }
+
+    /// <summary>
+    ///     Writes components in the binary format. The arrays of a chunk and the component of an entity are written alike.
+    /// </summary>
+    private static void WriteBinary(Span<T> components, BinaryOutput output, MessagePackSerializerOptions options)
+    {
+        if (components.IsEmpty)
         {
             return;
         }
 
         if (IsPlainMemory)
         {
-            output.WriteBytes(AsBytes(components, count));
+            output.WriteBytes(AsBytes(components));
             return;
         }
 
         var writer = new MessagePackWriter(output.Writer);
-        for (var index = 0; index < count; index++)
+        for (var index = 0; index < components.Length; index++)
         {
             MessagePackSerializer.Serialize(ref writer, components[index], options);
         }
@@ -251,23 +351,24 @@ internal sealed class ComponentCodec<T> : ComponentCodec
         writer.Flush();
     }
 
-    /// <inheritdoc />
-    public override void ReadBinary(BinaryInput input, Array values, int count, MessagePackSerializerOptions options)
+    /// <summary>
+    ///     Reads components of the binary format into a span, the mirror of <see cref="WriteBinary(Span{T}, BinaryOutput, MessagePackSerializerOptions)"/>.
+    /// </summary>
+    private static void ReadBinary(BinaryInput input, Span<T> components, MessagePackSerializerOptions options)
     {
-        var components = (T[])values;
-        if (count == 0)
+        if (components.IsEmpty)
         {
             return;
         }
 
         if (IsPlainMemory)
         {
-            input.ReadBytes(checked(count * Size)).CopyTo(AsBytes(components, count));
+            input.ReadBytes(checked(components.Length * Size)).CopyTo(AsBytes(components));
             return;
         }
 
         var reader = new MessagePackReader(input.Remaining);
-        for (var index = 0; index < count; index++)
+        for (var index = 0; index < components.Length; index++)
         {
             components[index] = MessagePackSerializer.Deserialize<T>(ref reader, options);
         }
@@ -275,14 +376,15 @@ internal sealed class ComponentCodec<T> : ComponentCodec
         input.Advance((int)reader.Consumed);
     }
 
-    /// <inheritdoc />
-    public override void WriteJson(Array values, int count, ref JsonWriter writer, IJsonFormatterResolver resolver)
+    /// <summary>
+    ///     Writes components as a JSON array.
+    /// </summary>
+    private static void WriteJson(Span<T> components, ref JsonWriter writer, IJsonFormatterResolver resolver)
     {
-        var components = (T[])values;
         var formatter = resolver.GetFormatterWithVerify<T>();
 
         writer.WriteBeginArray();
-        for (var index = 0; index < count; index++)
+        for (var index = 0; index < components.Length; index++)
         {
             if (index > 0)
             {
@@ -295,17 +397,18 @@ internal sealed class ComponentCodec<T> : ComponentCodec
         writer.WriteEndArray();
     }
 
-    /// <inheritdoc />
-    public override void ReadJson(ref JsonReader reader, Array values, int count, IJsonFormatterResolver resolver)
+    /// <summary>
+    ///     Reads a JSON array of components into a span, which it has to fill exactly.
+    /// </summary>
+    private static void ReadJson(ref JsonReader reader, Span<T> components, IJsonFormatterResolver resolver)
     {
-        var components = (T[])values;
         var formatter = resolver.GetFormatterWithVerify<T>();
         var read = 0;
 
         reader.ReadIsBeginArrayWithVerify();
         while (!reader.ReadIsEndArrayWithSkipValueSeparator(ref read))
         {
-            if (read > count)
+            if (read > components.Length)
             {
                 throw new PersistenceException($"The data holds more {typeof(T).Name} components than entities.");
             }
@@ -313,65 +416,17 @@ internal sealed class ComponentCodec<T> : ComponentCodec
             components[read - 1] = formatter.Deserialize(ref reader, resolver);
         }
 
-        if (read != count)
+        if (read != components.Length)
         {
-            throw new PersistenceException($"The data holds {read} {typeof(T).Name} components for {count} entities.");
+            throw new PersistenceException($"The data holds {read} {typeof(T).Name} components for {components.Length} entities.");
         }
     }
 
     /// <summary>
-    ///     The memory of the first components of an array, as bytes. Only for components that hold no references.
+    ///     The memory of components as bytes. Only for components that hold no references.
     /// </summary>
-    private static Span<byte> AsBytes(T[] components, int count)
+    private static Span<byte> AsBytes(Span<T> components)
     {
-        return MemoryMarshal.CreateSpan(ref Unsafe.As<T, byte>(ref components[0]), count * Size);
-    }
-}
-
-/// <summary>
-///     The <see cref="EntityComponents"/> class
-///     moves the components of a single entity in and out of a world, as arrays of one component, which is what <see cref="ComponentCodec"/> works with.
-/// </summary>
-internal static class EntityComponents
-{
-    /// <summary>
-    ///     The component types of an entity.
-    /// </summary>
-    /// <exception cref="ArgumentException">If the entity does not exist in the world.</exception>
-    public static ComponentType[] Of(World world, Entity entity)
-    {
-        if (!world.IsAlive(entity))
-        {
-            throw new ArgumentException($"The entity {entity.Id} does not exist in the world, it can not be saved.", nameof(entity));
-        }
-
-        return world.GetArchetype(entity).Signature.Components.ToArray();
-    }
-
-    /// <summary>
-    ///     The component of one type of an entity, as an array of one.
-    /// </summary>
-    public static Array ValueOf(World world, Entity entity, ComponentType type)
-    {
-        var values = Array.CreateInstance(type.Type, 1);
-        values.SetValue(world.Get(entity, type), 0);
-        return values;
-    }
-
-    /// <summary>
-    ///     Creates an entity with components.
-    /// </summary>
-    /// <param name="world">The <see cref="World"/>.</param>
-    /// <param name="types">The component types.</param>
-    /// <param name="values">An array of one component for each type.</param>
-    public static Entity Create(World world, ComponentType[] types, Array[] values)
-    {
-        var entity = world.Create(types);
-        for (var index = 0; index < types.Length; index++)
-        {
-            world.Set(entity, values[index].GetValue(0)!);
-        }
-
-        return entity;
+        return MemoryMarshal.CreateSpan(ref Unsafe.As<T, byte>(ref MemoryMarshal.GetReference(components)), components.Length * Size);
     }
 }

@@ -10,7 +10,7 @@ namespace Arch.Extended.Inspector.Systems;
 /// </summary>
 internal sealed class SystemsReporter
 {
-    private readonly QueryMemoryEstimator _estimator;
+    private readonly WorkingSetEstimator _estimator;
     private readonly SystemAdvisor _advisor;
 
     /// <summary>
@@ -20,7 +20,7 @@ internal sealed class SystemsReporter
     /// <param name="advisorOptions">The thresholds of the <see cref="SystemAdvisor"/>, <c>null</c> for the defaults.</param>
     public SystemsReporter(CacheTopology? topology, SystemAdvisorOptions? advisorOptions)
     {
-        _estimator = new QueryMemoryEstimator(topology);
+        _estimator = new WorkingSetEstimator(topology);
         _advisor = SystemAdvisor.CreateDefault(advisorOptions);
     }
 

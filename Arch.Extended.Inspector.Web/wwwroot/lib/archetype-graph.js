@@ -4,7 +4,7 @@
  */
 
 /** How many archetypes the graph shows at most, more would be unreadable. */
-export const DEFAULT_MAX_NODES = 40;
+const DEFAULT_MAX_NODES = 40;
 
 /**
  * The graph of the archetypes. A node is { id, label, level, entities, components, componentTypes }, level is the number of components.
