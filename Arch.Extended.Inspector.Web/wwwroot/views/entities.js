@@ -4,10 +4,10 @@
  */
 
 import { h } from '../lib/dom.js';
-import { entityKey, pageRange } from '../lib/entities.js';
+import { entityKey, pageRange } from '../lib/entity-queries.js';
 import { number } from '../lib/format.js';
 import { dataTable } from '../lib/table.js';
-import { banner, emptyState, section, segmented, snapshotNotice } from '../lib/ui.js';
+import { banner, emptyState, section, segmented, snapshotNotice } from '../lib/components.js';
 import { filterBar } from './entity-filters.js';
 import { inspectorPanel } from './entity-inspector.js';
 

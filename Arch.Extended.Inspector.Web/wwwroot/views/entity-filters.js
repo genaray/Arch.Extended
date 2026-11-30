@@ -2,9 +2,9 @@
 
 import { h } from '../lib/dom.js';
 import { filterCommands } from '../lib/command-palette.js';
-import { describeWhere, emptyBuilder, operatorsFor, shortName } from '../lib/entities.js';
+import { describeWhere, emptyBuilder, operatorsFor, shortName } from '../lib/entity-queries.js';
 import { icon } from '../lib/icons.js';
-import { segmented } from '../lib/ui.js';
+import { segmented } from '../lib/components.js';
 
 const KINDS = [
   { value: 'with', label: 'Has' },

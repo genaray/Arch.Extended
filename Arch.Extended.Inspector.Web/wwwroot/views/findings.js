@@ -2,7 +2,7 @@
 
 import { h } from '../lib/dom.js';
 import { icon } from '../lib/icons.js';
-import { emptyState, section, segmented } from '../lib/ui.js';
+import { emptyState, section, segmented } from '../lib/components.js';
 
 const FILTERS = ['all', 'warning', 'info'];
 

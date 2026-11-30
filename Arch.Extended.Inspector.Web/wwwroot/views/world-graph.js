@@ -3,7 +3,7 @@
 import { h, svg } from '../lib/dom.js';
 import { buildGraph, chunkCells, intensity, layoutGraph, neighbours } from '../lib/archetype-graph.js';
 import { clipEnd, number, percent, plural } from '../lib/format.js';
-import { emptyState } from '../lib/ui.js';
+import { emptyState } from '../lib/components.js';
 
 const NODE_HEIGHT = 36;
 const COLUMN_GAP = 96;

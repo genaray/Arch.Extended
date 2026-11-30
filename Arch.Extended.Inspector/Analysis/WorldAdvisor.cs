@@ -9,7 +9,7 @@ namespace Arch.Extended.Inspector.Analysis;
 /// </summary>
 /// <remarks>
 ///     <para>
-///         How it fits together: <see cref="CreateDefault"/> builds the advisor with the built-in rules (see <c>Rules.cs</c>), each one configured by <see cref="AdvisorOptions"/>.
+///         How it fits together: <see cref="CreateDefault"/> builds the advisor with the built-in rules (see <c>WorldAdvisorRules.cs</c>), each one configured by <see cref="AdvisorOptions"/>.
 ///         <see cref="Analyze"/> wraps a <see cref="WorldSnapshot"/> and, if known, the <see cref="WorldChurn"/> into an <see cref="AdvisorContext"/>,
 ///         lets every rule look at it and returns their <see cref="Finding"/>s, the most severe first.
 ///     </para>

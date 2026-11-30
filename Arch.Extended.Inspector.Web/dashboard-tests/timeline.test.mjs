@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { LANE_PADDING, ROW_HEIGHT, assignRows, buildLanes, groupThreads, isInView, lanesHeight, locate, spanAt, spikeAt, systemOf } from '../wwwroot/lib/timeline-lanes.js';
 import {
   MIN_VIEW_US, clampView, duration, effectiveView, fullView, niceStep, panView, timeTicks, toTime, toX, trailingView, viewAround, viewAroundSpike, zoomView
-} from '../wwwroot/lib/timeline-view.js';
+} from '../wwwroot/lib/timeline-zoom.js';
 
 const span = (name, thread, startUs, durationUs) => ({ name, thread, core: 0, startUs, durationUs });
 const WINDOW = 2_000_000;

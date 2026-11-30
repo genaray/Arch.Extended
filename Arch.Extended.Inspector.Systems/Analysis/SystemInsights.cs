@@ -18,15 +18,15 @@ public static class SystemInsights
     /// <param name="root">The <see cref="SystemNode"/> describing the systems.</param>
     /// <param name="timings">The <see cref="SystemTiming"/>s measured by a <see cref="SystemProfiler{T}"/>.</param>
     /// <param name="snapshot">The <see cref="WorldSnapshot"/> the systems work on.</param>
-    /// <param name="estimator">The <see cref="WorkingSetEstimator"/>, or <c>null</c> for the default one.</param>
+    /// <param name="estimator">The <see cref="QueryMemoryEstimator"/>, or <c>null</c> for the default one.</param>
     /// <returns>The insights, the slowest system per entity first.</returns>
     public static IReadOnlyList<SystemInsight> Compute(
         SystemNode root,
         IReadOnlyList<SystemTiming> timings,
         WorldSnapshot snapshot,
-        WorkingSetEstimator? estimator = null)
+        QueryMemoryEstimator? estimator = null)
     {
-        estimator ??= new WorkingSetEstimator();
+        estimator ??= new QueryMemoryEstimator();
         var updates = timings
             .Where(timing => timing.Phase == SystemPhase.Update && timing.Count > 0)
             .GroupBy(timing => timing.Name)
@@ -52,7 +52,7 @@ public static class SystemInsights
         SystemNode node,
         IReadOnlyDictionary<string, SystemTiming> updates,
         WorldSnapshot snapshot,
-        WorkingSetEstimator estimator)
+        QueryMemoryEstimator estimator)
     {
         if (node.Kind != SystemKind.System || node.Access is null || node.Access.IsExclusive)
         {

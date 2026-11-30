@@ -4,9 +4,9 @@ import { h } from '../lib/dom.js';
 import { ago, bytes, decimal, ms, number } from '../lib/format.js';
 import { RECENT_MS } from '../lib/health.js';
 import { icon } from '../lib/icons.js';
-import { PHASES, explainSchedule, timingIndex, walk } from '../lib/systems.js';
+import { PHASES, explainSchedule, timingIndex, walk } from '../lib/system-tree.js';
 import { dataTable, meterCell } from '../lib/table.js';
-import { emptyState, note, section, segmented, toggleButton, toggleMember } from '../lib/ui.js';
+import { emptyState, note, section, segmented, toggleButton, toggleMember } from '../lib/components.js';
 
 const ALLOCATION_WARNING_BYTES = 1024;
 const CHANGES_WARNING = 100;

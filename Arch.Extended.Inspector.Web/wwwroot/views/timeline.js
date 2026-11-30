@@ -1,6 +1,6 @@
 /**
  * The timeline: what ran on which thread and core, drawn as one picture you can zoom and move in, with the slow runs, the threads and the cores below it.
- * The picture itself is in timeline-canvas.js (pointer and keyboard) and timeline-paint.js (painting).
+ * The picture itself is in timeline-interaction.js (pointer and keyboard) and timeline-paint.js (painting).
  */
 
 import { h } from '../lib/dom.js';
@@ -8,11 +8,11 @@ import { ago, decimal, ms, number, percent } from '../lib/format.js';
 import { spikeCause, spikeKey } from '../lib/health.js';
 import { icon } from '../lib/icons.js';
 import { buildLanes, systemOf } from '../lib/timeline-lanes.js';
-import { duration, effectiveView, panView, zoomView } from '../lib/timeline-view.js';
+import { duration, effectiveView, panView, zoomView } from '../lib/timeline-zoom.js';
 import { dataTable, meterCell } from '../lib/table.js';
 import { vizVar } from '../lib/theme.js';
-import { badge, downloadLink, emptyState, section, segmented, tabs, toggleButton, toggleMember } from '../lib/ui.js';
-import { timelineCanvas } from './timeline-canvas.js';
+import { badge, downloadLink, emptyState, section, segmented, tabs, toggleButton, toggleMember } from '../lib/components.js';
+import { timelineCanvas } from './timeline-interaction.js';
 
 const ZOOM_BUTTON_STEP = 0.5;
 const PRESETS = [

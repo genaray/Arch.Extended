@@ -1,6 +1,6 @@
 /** What the server told us. Nothing in here knows about the page: the poller asks, the views read. */
 
-import { CHANGE_MARK_MS, appendHistory, changedPaths, entitiesUrl, entityKey, entityUrl, flatten, numericValues, queryKey } from './lib/entities.js';
+import { CHANGE_MARK_MS, appendHistory, changedPaths, entitiesUrl, entityKey, entityUrl, flatten, numericValues, queryKey } from './lib/entity-queries.js';
 
 const STATE_INTERVAL_MS = 500;
 const METRICS_INTERVAL_MS = 2000;
