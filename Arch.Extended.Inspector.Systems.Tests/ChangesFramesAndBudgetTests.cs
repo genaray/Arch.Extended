@@ -33,7 +33,7 @@ public sealed class SpawningSystem : BaseSystem<World, float>
 }
 
 /// <summary>
-///     Records the creation of entities in its command buffer, which a parallel group applies after the stage.
+///     Records the creation of entities in its command buffer, which a parallel group applies right before the next system that runs alone and when the phase ends.
 /// </summary>
 public sealed class RecordingSystem : BaseSystem<World, float>
 {
@@ -115,7 +115,7 @@ internal sealed class StructuralChangesTests
     }
 
     [Test]
-    public void CountsTheEntitiesWhoseCommandsAParallelGroupAppliesAfterTheStage()
+    public void CountsTheEntitiesWhoseCommandsAParallelGroupAppliesWhenThePhaseEnds()
     {
         using var scheduler = new JobScheduler(2, new FixedIdleSpinPolicy(TimeSpan.FromMilliseconds(1)));
         var group = new ParallelGroup<float>(
@@ -127,8 +127,25 @@ internal sealed class StructuralChangesTests
 
         Run(group, 4);
 
-        Assert.That(UpdateOf(profiler, nameof(RecordingSystem)).Runs.ChangesTotal, Is.EqualTo(28), "they were made when the stage was over, not while the system ran");
+        Assert.That(UpdateOf(profiler, nameof(RecordingSystem)).Runs.ChangesTotal, Is.EqualTo(28), "they were made when the phase was over, not while the system ran");
         Assert.That(UpdateOf(profiler, nameof(OtherDeclaredSystem)).Runs.ChangesTotal, Is.Zero);
+    }
+
+    [Test]
+    public void CountsTheEntitiesWhoseCommandsAreAppliedBeforeASystemThatRunsAlone()
+    {
+        using var scheduler = new JobScheduler(2, new FixedIdleSpinPolicy(TimeSpan.FromMilliseconds(1)));
+        var group = new ParallelGroup<float>(
+            "Parallel",
+            new JobSchedulerExecutor(scheduler),
+            new ISystem<float>[] { new RecordingSystem(_world, 7), new SpawningSystem(_world, 5) });
+        var profiler = Profiler();
+        profiler.Attach(group);
+
+        Run(group, 4);
+
+        Assert.That(UpdateOf(profiler, nameof(RecordingSystem)).Runs.ChangesTotal, Is.EqualTo(28), "applied right before the system that runs alone");
+        Assert.That(UpdateOf(profiler, nameof(SpawningSystem)).Runs.ChangesTotal, Is.EqualTo(20), "it is not blamed for the commands applied before it started");
     }
 
     [Test]

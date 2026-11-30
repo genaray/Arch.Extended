@@ -8,7 +8,7 @@ namespace Arch.Extended;
 /// <summary>
 ///     The lifetime system destroys entities whose <see cref="Lifetime"/> ran out.
 ///     Destroying entities while they are iterated is not safe, so the system records it in the <see cref="CommandBuffer"/> of the system instead.
-///     The generated query plays the buffer back when it is done, a parallel group does it when all systems of its stage are done.
+///     The generated query plays the buffer back when it is done, a parallel group does it right before a system that runs alone and when the phase ends.
 /// </summary>
 public partial class LifetimeSystem : BaseSystem<World, GameTime>
 {

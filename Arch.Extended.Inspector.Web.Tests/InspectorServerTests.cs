@@ -1,6 +1,8 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Arch.Extended.Inspector.Systems;
+using Arch.System;
 using NUnit.Framework;
 
 namespace Arch.Extended.Inspector.Web.Tests;
@@ -59,6 +61,23 @@ internal sealed class InspectorServerTests
         Assert.That(document.RootElement.GetProperty("ready").GetBoolean(), Is.True);
         Assert.That(document.RootElement.GetProperty("world").GetProperty("entities").GetInt32(), Is.EqualTo(301));
         Assert.That(document.RootElement.GetProperty("systems").GetProperty("roots")[0].GetProperty("name").GetString(), Is.EqualTo("Update"));
+    }
+
+    [Test]
+    public async Task ServesWhatTheSystemsOfAParallelGroupWaitFor()
+    {
+        var state = _game.RunFramesAndCapture();
+        var parallel = new ParallelGroup<float>("Parallel", new MoveSystem(_game.World), new MoveSystem(_game.World));
+        _source.Latest = state with { Systems = state.Systems with { Roots = new[] { SystemTree.Describe(parallel) } } };
+
+        using var document = JsonDocument.Parse(await _client.GetStringAsync("/api/state"));
+
+        var children = document.RootElement.GetProperty("systems").GetProperty("roots")[0].GetProperty("children");
+        Assert.That(children[0].GetProperty("waitsFor").GetArrayLength(), Is.Zero);
+        var wait = children[1].GetProperty("waitsFor").EnumerateArray().Single();
+        Assert.That(wait.GetProperty("system").GetInt32(), Is.Zero);
+        Assert.That(wait.GetProperty("reason").GetString(), Is.EqualTo("Conflict"));
+        Assert.That(children[1].GetProperty("blocksParallelism").GetBoolean(), Is.False);
     }
 
     [Test]

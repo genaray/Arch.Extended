@@ -126,7 +126,8 @@ public sealed record SystemsDto(
 /// <param name="Reads">The components it declared to read.</param>
 /// <param name="Writes">The components it declared to write.</param>
 /// <param name="Declared">If it declared what it touches at all.</param>
-/// <param name="BlocksParallelism">If it sits in a parallel group but has to run alone.</param>
+/// <param name="BlocksParallelism">If it sits in a parallel group and runs alone, which is <c>RunsAlone</c> of the node.</param>
+/// <param name="WaitsFor">The earlier systems of the same parallel group it waits for, empty in any other group.</param>
 /// <param name="Children">The systems of a group in the order they run.</param>
 public sealed record SystemNodeDto(
     string Name,
@@ -137,7 +138,15 @@ public sealed record SystemNodeDto(
     IReadOnlyList<string> Writes,
     bool Declared,
     bool BlocksParallelism,
+    IReadOnlyList<SystemWaitDto> WaitsFor,
     IReadOnlyList<SystemNodeDto> Children);
+
+/// <summary>
+///     A system that another system of its parallel group waits for.
+/// </summary>
+/// <param name="System">The index of that system among the children of the group.</param>
+/// <param name="Reason">One of <c>Conflict</c>, <c>Order</c>, <c>Barrier</c>.</param>
+public sealed record SystemWaitDto(int System, string Reason);
 
 /// <summary>
 ///     How long one phase of one system took.

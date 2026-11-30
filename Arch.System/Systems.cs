@@ -100,11 +100,12 @@ public interface ISystemObserver<T>
     }
 
     /// <summary>
-    ///     Called right before a <see cref="ParallelGroup{T}"/> applies the commands a system recorded during a phase, which it does when all systems that ran at the same time are done.
+    ///     Called right before a <see cref="ParallelGroup{T}"/> applies the commands a system recorded during a phase, which it does right before a system that runs alone and when the phase ends.
     ///     The world changes between this and <see cref="OnCommandsPlayedBack"/>, which is what the system did, but not while it ran.
     /// </summary>
     /// <remarks>
-    ///     Only systems that record commands, see <see cref="ICommandRecordingSystem"/>, are reported. Systems of a plain <see cref="Group{T}"/> apply their commands while they run.
+    ///     Only systems that record commands, see <see cref="ICommandRecordingSystem"/>, are reported. Systems of a plain <see cref="Group{T}"/> and systems that run alone
+    ///     in a <see cref="ParallelGroup{T}"/> apply their commands while they run.
     /// </remarks>
     /// <param name="system">The <see cref="ISystem{T}"/> whose commands are applied.</param>
     /// <param name="phase">The <see cref="SystemPhase"/> that recorded them.</param>
@@ -150,13 +151,15 @@ public interface IToggleableSystem
 /// <summary>
 ///     The <see cref="ICommandRecordingSystem"/> interface
 ///     is implemented by systems that record structural changes into a <c>CommandBuffer</c> while they iterate.
-///     A <see cref="ParallelGroup{T}"/> uses it to apply the commands of all systems of a stage together, once the stage is done.
+///     A <see cref="ParallelGroup{T}"/> uses it to apply the commands of the systems that run at the same time together, at the next point where nothing else runs:
+///     right before a system that runs alone and when the phase ends, in the order the systems were added in.
 /// </summary>
 public interface ICommandRecordingSystem
 {
     /// <summary>
     ///     If the system leaves the playback of its commands to someone else, instead of playing them back itself after each query.
     ///     Set by a <see cref="ParallelGroup{T}"/> while systems run at the same time, since the world must not change then.
+    ///     A system that runs alone is not asked to defer, it is the only one that runs.
     /// </summary>
     bool DefersCommandPlayback { get; set; }
 
@@ -178,7 +181,7 @@ public interface IParallelSystem
 {
     /// <summary>
     ///     Describes the components this system reads and writes.
-    ///     Called once when the <see cref="ParallelGroup{T}"/> plans its stages.
+    ///     Called once when the <see cref="ParallelGroup{T}"/> plans which systems wait for which.
     /// </summary>
     /// <param name="access">The <see cref="ComponentAccess"/> to describe the system in.</param>
     void DescribeAccess(ComponentAccess access);
@@ -196,7 +199,7 @@ public interface IParallelSystem
 /// </summary>
 /// <remarks>
 ///     Two systems conflict if one writes a component the other one reads or writes. Two systems that only read the same component do not.
-///     An instance is filled by one system from one thread, while a <see cref="ParallelGroup{T}"/> plans its stages, and only read afterwards.
+///     An instance is filled by one system from one thread, while a <see cref="ParallelGroup{T}"/> plans, and only read afterwards.
 /// </remarks>
 public sealed class ComponentAccess
 {
@@ -384,7 +387,7 @@ public abstract class BaseSystem<W, T> : ISystem<T>, IToggleableSystem, IParalle
     }
 
     /// <summary>
-    ///     Plays back the recorded commands, unless a <see cref="ParallelGroup{T}"/> does it later for all systems of a stage.
+    ///     Plays back the recorded commands, unless a <see cref="ParallelGroup{T}"/> does it later, when nothing else runs.
     ///     Called by generated queries after they finished.
     /// </summary>
     protected void FlushCommands()

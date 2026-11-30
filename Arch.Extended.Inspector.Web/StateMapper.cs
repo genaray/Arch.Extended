@@ -150,7 +150,8 @@ public static class StateMapper
             node.Access?.Reads.Select(type => type.Name).ToArray() ?? Array.Empty<string>(),
             node.Access?.Writes.Select(type => type.Name).ToArray() ?? Array.Empty<string>(),
             node.Access is { IsExclusive: false },
-            node.BlocksParallelism,
+            node.RunsAlone,
+            node.WaitsFor.Select(wait => new SystemWaitDto(wait.Sibling, wait.Reason.ToString())).ToArray(),
             node.Children.Select(MapNode).ToArray());
     }
 

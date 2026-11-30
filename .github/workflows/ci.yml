@@ -63,27 +63,14 @@ jobs:
       with:
         node-version: 20
 
-    # The inspector is not part of the solution (yet), so it is restored and built by its tests
     - name: Restore
-      run: |
-        dotnet restore Arch.Extended.sln
-        dotnet restore Arch.Extended.Inspector.Tests
-        dotnet restore Arch.Extended.Inspector.Systems.Tests
-        dotnet restore Arch.Extended.Inspector.Web.Tests
+      run: dotnet restore Arch.Extended.sln
 
     - name: Build
-      run: |
-        dotnet build Arch.Extended.sln --configuration ${{ matrix.configuration }} --no-restore $BUILD_FLAGS
-        dotnet build Arch.Extended.Inspector.Tests --configuration ${{ matrix.configuration }} --no-restore $BUILD_FLAGS
-        dotnet build Arch.Extended.Inspector.Systems.Tests --configuration ${{ matrix.configuration }} --no-restore $BUILD_FLAGS
-        dotnet build Arch.Extended.Inspector.Web.Tests --configuration ${{ matrix.configuration }} --no-restore $BUILD_FLAGS
+      run: dotnet build Arch.Extended.sln --configuration ${{ matrix.configuration }} --no-restore $BUILD_FLAGS
 
     - name: Test
-      run: |
-        dotnet test Arch.Extended.sln --configuration ${{ matrix.configuration }} --no-build --logger trx --results-directory TestResults
-        dotnet test Arch.Extended.Inspector.Tests --configuration ${{ matrix.configuration }} --no-build --logger trx --results-directory TestResults
-        dotnet test Arch.Extended.Inspector.Systems.Tests --configuration ${{ matrix.configuration }} --no-build --logger trx --results-directory TestResults
-        dotnet test Arch.Extended.Inspector.Web.Tests --configuration ${{ matrix.configuration }} --no-build --logger trx --results-directory TestResults
+      run: dotnet test Arch.Extended.sln --configuration ${{ matrix.configuration }} --no-build --logger trx --results-directory TestResults
 
     - name: Test the dashboard
       working-directory: Arch.Extended.Inspector.Web
