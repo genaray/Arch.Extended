@@ -205,8 +205,8 @@ internal abstract class ComponentCodec
     /// <param name="values">The array of components, a <c>T[]</c>.</param>
     /// <param name="count">How many components of it are written.</param>
     /// <param name="output">The <see cref="BinaryOutput"/>.</param>
-    /// <param name="options">The <see cref="MessagePackSerializerOptions"/>, for components that are not plain memory.</param>
-    public abstract void WriteBinary(Array values, int count, BinaryOutput output, MessagePackSerializerOptions options);
+    /// <param name="formatters">The <see cref="BinaryFormatters"/>, for components that are not plain memory or have a formatter of their own.</param>
+    public abstract void WriteBinary(Array values, int count, BinaryOutput output, BinaryFormatters formatters);
 
     /// <summary>
     ///     Reads components of the binary format into the first places of an array.
@@ -214,8 +214,8 @@ internal abstract class ComponentCodec
     /// <param name="input">The <see cref="BinaryInput"/>.</param>
     /// <param name="values">The array of components, a <c>T[]</c>, which has room for <paramref name="count"/>.</param>
     /// <param name="count">How many components are read.</param>
-    /// <param name="options">The <see cref="MessagePackSerializerOptions"/>, for components that are not plain memory.</param>
-    public abstract void ReadBinary(BinaryInput input, Array values, int count, MessagePackSerializerOptions options);
+    /// <param name="formatters">The <see cref="BinaryFormatters"/>, for components that are not plain memory or have a formatter of their own.</param>
+    public abstract void ReadBinary(BinaryInput input, Array values, int count, BinaryFormatters formatters);
 
     /// <summary>
     ///     Writes the first components of an array as a JSON array.
@@ -233,8 +233,8 @@ internal abstract class ComponentCodec
     /// <param name="world">The <see cref="World"/>.</param>
     /// <param name="entity">The <see cref="Entity"/>, which has the component.</param>
     /// <param name="output">The <see cref="BinaryOutput"/>.</param>
-    /// <param name="options">The <see cref="MessagePackSerializerOptions"/>, for components that are not plain memory.</param>
-    public abstract void WriteBinary(World world, Entity entity, BinaryOutput output, MessagePackSerializerOptions options);
+    /// <param name="formatters">The <see cref="BinaryFormatters"/>, for components that are not plain memory or have a formatter of their own.</param>
+    public abstract void WriteBinary(World world, Entity entity, BinaryOutput output, BinaryFormatters formatters);
 
     /// <summary>
     ///     Reads a component of the binary format into an entity, the same as an array of one.
@@ -242,8 +242,8 @@ internal abstract class ComponentCodec
     /// <param name="input">The <see cref="BinaryInput"/>.</param>
     /// <param name="world">The <see cref="World"/>.</param>
     /// <param name="entity">The <see cref="Entity"/>, which has the component.</param>
-    /// <param name="options">The <see cref="MessagePackSerializerOptions"/>, for components that are not plain memory.</param>
-    public abstract void ReadBinary(BinaryInput input, World world, Entity entity, MessagePackSerializerOptions options);
+    /// <param name="formatters">The <see cref="BinaryFormatters"/>, for components that are not plain memory or have a formatter of their own.</param>
+    public abstract void ReadBinary(BinaryInput input, World world, Entity entity, BinaryFormatters formatters);
 
     /// <summary>
     ///     Writes the component of an entity as a JSON array of one.
@@ -268,18 +268,18 @@ internal sealed class ComponentCodec<T> : ComponentCodec
     /// <summary>
     ///     <c>true</c> if the components are plain memory, which the binary format copies as it is.
     /// </summary>
-    private static bool IsPlainMemory => !RuntimeHelpers.IsReferenceOrContainsReferences<T>();
+    private static bool HoldsReferences => RuntimeHelpers.IsReferenceOrContainsReferences<T>();
 
     /// <inheritdoc />
-    public override void WriteBinary(Array values, int count, BinaryOutput output, MessagePackSerializerOptions options)
+    public override void WriteBinary(Array values, int count, BinaryOutput output, BinaryFormatters formatters)
     {
-        WriteBinary(((T[])values).AsSpan(0, count), output, options);
+        WriteBinary(((T[])values).AsSpan(0, count), output, formatters);
     }
 
     /// <inheritdoc />
-    public override void ReadBinary(BinaryInput input, Array values, int count, MessagePackSerializerOptions options)
+    public override void ReadBinary(BinaryInput input, Array values, int count, BinaryFormatters formatters)
     {
-        ReadBinary(input, ((T[])values).AsSpan(0, count), options);
+        ReadBinary(input, ((T[])values).AsSpan(0, count), formatters);
     }
 
     /// <inheritdoc />
@@ -295,15 +295,15 @@ internal sealed class ComponentCodec<T> : ComponentCodec
     }
 
     /// <inheritdoc />
-    public override void WriteBinary(World world, Entity entity, BinaryOutput output, MessagePackSerializerOptions options)
+    public override void WriteBinary(World world, Entity entity, BinaryOutput output, BinaryFormatters formatters)
     {
-        WriteBinary(OneOf(world, entity), output, options);
+        WriteBinary(OneOf(world, entity), output, formatters);
     }
 
     /// <inheritdoc />
-    public override void ReadBinary(BinaryInput input, World world, Entity entity, MessagePackSerializerOptions options)
+    public override void ReadBinary(BinaryInput input, World world, Entity entity, BinaryFormatters formatters)
     {
-        ReadBinary(input, OneOf(world, entity), options);
+        ReadBinary(input, OneOf(world, entity), formatters);
     }
 
     /// <inheritdoc />
@@ -321,6 +321,14 @@ internal sealed class ComponentCodec<T> : ComponentCodec
     /// <summary>
     ///     The component of an entity as a span of one, so that it is read and written where it is.
     /// </summary>
+    /// <summary>
+    ///     If the components are copied as memory: they hold no references, and the user gave no formatter of their own for them.
+    /// </summary>
+    private static bool IsPlainMemory(BinaryFormatters formatters)
+    {
+        return !HoldsReferences && !formatters.HasFormatterFor(typeof(T));
+    }
+
     private static Span<T> OneOf(World world, Entity entity)
     {
         return MemoryMarshal.CreateSpan(ref world.Get<T>(entity), 1);
@@ -329,14 +337,14 @@ internal sealed class ComponentCodec<T> : ComponentCodec
     /// <summary>
     ///     Writes components in the binary format. The arrays of a chunk and the component of an entity are written alike.
     /// </summary>
-    private static void WriteBinary(Span<T> components, BinaryOutput output, MessagePackSerializerOptions options)
+    private static void WriteBinary(Span<T> components, BinaryOutput output, BinaryFormatters formatters)
     {
         if (components.IsEmpty)
         {
             return;
         }
 
-        if (IsPlainMemory)
+        if (IsPlainMemory(formatters))
         {
             output.WriteBytes(AsBytes(components));
             return;
@@ -345,23 +353,23 @@ internal sealed class ComponentCodec<T> : ComponentCodec
         var writer = new MessagePackWriter(output.Writer);
         for (var index = 0; index < components.Length; index++)
         {
-            MessagePackSerializer.Serialize(ref writer, components[index], options);
+            MessagePackSerializer.Serialize(ref writer, components[index], formatters.Options);
         }
 
         writer.Flush();
     }
 
     /// <summary>
-    ///     Reads components of the binary format into a span, the mirror of <see cref="WriteBinary(Span{T}, BinaryOutput, MessagePackSerializerOptions)"/>.
+    ///     Reads components of the binary format into a span, the mirror of <see cref="WriteBinary(Span{T}, BinaryOutput, BinaryFormatters)"/>.
     /// </summary>
-    private static void ReadBinary(BinaryInput input, Span<T> components, MessagePackSerializerOptions options)
+    private static void ReadBinary(BinaryInput input, Span<T> components, BinaryFormatters formatters)
     {
         if (components.IsEmpty)
         {
             return;
         }
 
-        if (IsPlainMemory)
+        if (IsPlainMemory(formatters))
         {
             input.ReadBytes(checked(components.Length * Size)).CopyTo(AsBytes(components));
             return;
@@ -370,7 +378,7 @@ internal sealed class ComponentCodec<T> : ComponentCodec
         var reader = new MessagePackReader(input.Remaining);
         for (var index = 0; index < components.Length; index++)
         {
-            components[index] = MessagePackSerializer.Deserialize<T>(ref reader, options);
+            components[index] = MessagePackSerializer.Deserialize<T>(ref reader, formatters.Options);
         }
 
         input.Advance((int)reader.Consumed);
