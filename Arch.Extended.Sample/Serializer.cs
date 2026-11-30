@@ -8,7 +8,9 @@ namespace Arch.Extended;
 
 /// <summary>
 ///     The <see cref="SpriteSerializer"/> class
-///     is a <see cref="IJsonFormatter{T}"/> for (de)serialising a <see cref="Sprite"/>.
+///     is a <see cref="IJsonFormatter{T}"/> and a <see cref="IMessagePackFormatter{T}"/> for (de)serialising a <see cref="Sprite"/>:
+///     a texture can not be saved, so its id and the color are, and the texture is created again when it is loaded.
+///     Pass it to <c>ArchBinarySerializer</c> or <c>ArchJsonSerializer</c> to save worlds with sprites.
 /// </summary>
 public class SpriteSerializer : IJsonFormatter<Sprite>, IMessagePackFormatter<Sprite>
 {
@@ -17,6 +19,7 @@ public class SpriteSerializer : IJsonFormatter<Sprite>, IMessagePackFormatter<Sp
     /// </summary>
     public GraphicsDevice GraphicsDevice { get; set; } = null!;
 
+    /// <inheritdoc />
     public void Serialize(ref JsonWriter writer, Sprite value, IJsonFormatterResolver formatterResolver)
     {
         writer.WriteBeginObject();
@@ -33,6 +36,7 @@ public class SpriteSerializer : IJsonFormatter<Sprite>, IMessagePackFormatter<Sp
         writer.WriteEndObject();
     }
 
+    /// <inheritdoc />
     public Sprite Deserialize(ref JsonReader reader, IJsonFormatterResolver formatterResolver)
     {
         reader.ReadIsBeginObject();
@@ -58,6 +62,7 @@ public class SpriteSerializer : IJsonFormatter<Sprite>, IMessagePackFormatter<Sp
         return new Sprite(texture, color);
     }
 
+    /// <inheritdoc />
     public void Serialize(ref MessagePackWriter writer, Sprite value, MessagePackSerializerOptions options)
     {
         // Write color
@@ -67,6 +72,7 @@ public class SpriteSerializer : IJsonFormatter<Sprite>, IMessagePackFormatter<Sp
         writer.WriteUInt16(value.TextureId);
     }
 
+    /// <inheritdoc />
     public Sprite Deserialize(ref MessagePackReader reader, MessagePackSerializerOptions options)
     {
         // Read color

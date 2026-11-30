@@ -223,10 +223,18 @@ public static class WorldRelationshipExtensions
     /// <param name="world">World.</param>
     /// <param name="source">The source <see cref="Entity"/> of the relationship.</param>
     /// <returns>A reference to the relationships.</returns>
+    /// <exception cref="InvalidOperationException">If the <see cref="Entity"/> has no relationships of this type. Use <see cref="TryGetRefRelationships{T}"/> to avoid that.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining), Pure]
     public static ref Relationship<T> GetRelationships<T>(this World world, Entity source)
     {
-        return ref world.Get<Relationship<T>>(source);
+        // Arch does not check this anymore, getting a component an entity does not have reads foreign memory.
+        ref var relationships = ref world.TryGetRef<Relationship<T>>(source, out var exists);
+        if (!exists)
+        {
+            throw new InvalidOperationException($"The entity {source.Id} has no relationships of type {typeof(T).Name}.");
+        }
+
+        return ref relationships!;
     }
 
     /// <summary>

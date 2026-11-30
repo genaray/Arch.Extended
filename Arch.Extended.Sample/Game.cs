@@ -1,224 +1,259 @@
-﻿using System.IO.Compression;
-using System.Runtime.Serialization;
-using System.Text;
-using System.Text.Json.Serialization;
-using Arch.Core;
-using Arch.Core.Extensions;
 using Arch.Bus;
-using Arch.Core.Extensions.Dangerous;
-using Arch.Core.Utils;
+using Arch.Core;
+using Arch.Extended.Inspector.Systems;
+using Arch.Extended.Inspector.Web;
 using Arch.Persistence;
-using Arch.Relationships;
-using MessagePack;
+using Arch.System;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
-using NUnit.Framework;
 using Schedulers;
-using Utf8Json;
-using Utf8Json.Formatters;
-using Utf8Json.Resolvers;
 
 namespace Arch.Extended;
 
 /// <summary>
 ///     The <see cref="Game"/> which represents the game and implements all the important monogame features.
 /// </summary>
+/// <remarks>
+///     Keys: I/O give and take the velocity of all entities, K spawns entities that destroy themselves, L destroys random ones,
+///     P pauses the movement, D toggles the debug output, Delete stops all entities through the eventbus and Escape exits.
+///     The inspector, a dashboard for the world, the systems and the threads they run on, is served at http://localhost:5180 while the game runs.
+/// </remarks>
 public class Game : Microsoft.Xna.Framework.Game
 {
-    // The world and a job scheduler for multithreading
+    private const int InitialEntityCount = 10;
+    private const int MaximumSpawnAmount = 500;
+    private static readonly TimeSpan ProfileInterval = TimeSpan.FromSeconds(1);
+
+    private readonly GraphicsDeviceManager _graphics;
+    private readonly FrameProfiler _profiler = new();
+    private readonly Random _random = new();
+
+    private SpriteBatch _spriteBatch = null!;
+    private Texture2D _texture = null!;
+    private KeyboardState _previousKeyboard;
+    private TimeSpan _lastProfile;
+
+    // The world, the scheduler its parallel work runs on and what creates entities in it
     private World _world = null!;
     private JobScheduler _jobScheduler = null!;
-    
-    // Our systems processing entities
-    private System.Group<GameTime> _systems = null!;
-    private DrawSystem _drawSystem = null!;
+    private EntitySpawner _spawner = null!;
 
-    // Monogame stuff
-    private GraphicsDeviceManager _graphics;
-    private SpriteBatch _spriteBatch = null!;
-    private Texture2D _texture2D = null!;
-    private Random _random = null!;
-    
+    // Systems that process entities, grouped by when they run
+    private ParallelGroup<GameTime> _updateSystems = null!;
+    private Group<GameTime> _drawSystems = null!;
+    private MovementSystem _movementSystem = null!;
+    private DebugSystem _debugSystem = null!;
+
+    // The inspector watches the world and the systems, its server shows what it sees in the browser
+    private InspectorSession<GameTime>? _inspector;
+    private InspectorServer? _inspectorServer;
+
+    /// <summary>
+    ///     Creates a new <see cref="Game"/> instance.
+    /// </summary>
     public Game()
     {
         _graphics = new GraphicsDeviceManager(this);
         Content.RootDirectory = "Content";
     }
-    
+
+    /// <inheritdoc />
     protected override void Initialize()
     {
-        // Setup texture and randomness
-        _random = new Random();
-        _texture2D = TextureExtensions.CreateSquareTexture(GraphicsDevice, 10);
-
+        _texture = TextureExtensions.CreateSquareTexture(GraphicsDevice, 10);
         base.Initialize();
     }
-    
+
+    /// <inheritdoc />
     protected override void LoadContent()
     {
-        // Create a new SpriteBatch, which can be used to draw textures.
         _spriteBatch = new SpriteBatch(GraphicsDevice);
     }
-    
+
+    /// <inheritdoc />
     protected override void BeginRun()
     {
         base.BeginRun();
-        
-        // Create world & JobScheduler for multithreading
-        _world = World.Create();
-        _jobScheduler = new(
-            new JobScheduler.Config
-            {
-                ThreadPrefixName = "Arch.Samples",
-                ThreadCount = 0,
-                MaxExpectedConcurrentJobs = 64,
-                StrictAllocationMode = false,
-            }
-        );
+
+        // Parallel groups and parallel queries run on the shared job scheduler.
+        _jobScheduler = new JobScheduler();
         World.SharedJobScheduler = _jobScheduler;
-        
-        // Spawn in entities with position, velocity and sprite
-        for (var index = 0; index < 10; index++)
-        {
-            _world.Create(
-                new Position{ Vector2 = _random.NextVector2(GraphicsDevice.Viewport.Bounds) }, 
-                new Velocity{ Vector2 = _random.NextVector2(-0.25f,0.25f) }, 
-                new Sprite{ Texture2D = _texture2D, Color = _random.NextColor() }
-            );
-        }
-        
-        //Serializer is not updated yet. 
-        // Serialize world and deserialize it back. Just for showcasing the serialization, its actually not necessary.
-        // var archSerializer = new ArchJsonSerializer(new SpriteSerializer{GraphicsDevice = GraphicsDevice});
-        // var worldJson = archSerializer.ToJson(_world);
-        // _world = archSerializer.FromJson(worldJson);
-        
-        var archSerializer = new ArchBinarySerializer(new SpriteSerializer{GraphicsDevice = GraphicsDevice});
-        var worldJson = archSerializer.Serialize(_world);
-        _world = archSerializer.Deserialize(worldJson);
-        
-        // Create systems, running in order
-        _systems = new System.Group<GameTime>(
-            "Systems",
-            new MovementSystem(_world, GraphicsDevice.Viewport.Bounds),
-            new ColorSystem(_world),
-            new DebugSystem(_world)
-        );
-        _drawSystem = new DrawSystem(_world, _spriteBatch);  // Draw system must be its own system since monogame differentiates between update and draw. 
-        
-        // Initialize systems
-        _systems.Initialize();
-        _drawSystem.Initialize();
+
+        _world = World.Create();
+        _spawner = new EntitySpawner(_world, _texture, GraphicsDevice.Viewport.Bounds, _random);
+        _spawner.SpawnPermanent(InitialEntityCount);
+
+        RoundTripThroughSerializer();
+        CreateSystems();
     }
 
+    /// <summary>
+    ///     Serializes the world and deserializes it back. Just for showcasing the persistence, it is not necessary.
+    /// </summary>
+    private void RoundTripThroughSerializer()
+    {
+        var serializer = new ArchBinarySerializer(new SpriteSerializer { GraphicsDevice = GraphicsDevice });
+        var restoredWorld = serializer.Deserialize(serializer.Serialize(_world));
+
+        World.Destroy(_world);
+        _world = restoredWorld;
+        _spawner = new EntitySpawner(_world, _texture, GraphicsDevice.Viewport.Bounds, _random);
+    }
+
+    private void CreateSystems()
+    {
+        _movementSystem = new MovementSystem(_world, GraphicsDevice.Viewport.Bounds);
+        _debugSystem = new DebugSystem(_world);
+
+        // Systems that do not touch the same components run at the same time. The debug system does not say what it touches, it runs alone.
+        // The group is told how long each system took by the profiler.
+        _updateSystems = new ParallelGroup<GameTime>(
+            "Update",
+            _movementSystem,
+            new ColorSystem(_world),
+            new LifetimeSystem(_world),
+            _debugSystem)
+        {
+            Observer = _profiler
+        };
+        _updateSystems.Initialize();
+        Console.WriteLine(_updateSystems.DescribePlan());
+
+        // The draw system must be its own group, since monogame differentiates between update and draw.
+        _drawSystems = new Group<GameTime>("Draw", new DrawSystem(_world, _spriteBatch));
+        _drawSystems.Initialize();
+
+        StartInspector();
+    }
+
+    /// <summary>
+    ///     Starts the inspector, which profiles both groups and serves its dashboard. The game runs fine without it, if its port is taken.
+    /// </summary>
+    private void StartInspector()
+    {
+        _inspector = new InspectorSession<GameTime>(
+            _world,
+            new[] { _updateSystems, _drawSystems },
+            new InspectorSessionOptions { Scheduler = _jobScheduler });
+
+        try
+        {
+            _inspectorServer = new InspectorServer(_inspector);
+            _inspectorServer.Start();
+            Console.WriteLine($"Inspector is running at {_inspectorServer.Url}");
+        }
+        catch (IOException exception)
+        {
+            Console.WriteLine($"The inspector could not start: {exception.Message}");
+        }
+    }
+
+    /// <inheritdoc />
     protected override void Update(GameTime gameTime)
     {
-        // Exit game on press
-        if (GamePad.GetState(PlayerIndex.One).Buttons.Back == ButtonState.Pressed || Keyboard.GetState().IsKeyDown(Keys.Escape)) Exit();
-        
-        // Forward keyboard state as an event to another handles by using the eventbus
-        var @event = (_world, Keyboard.GetState());
-        EventBus.Send(ref @event);
-        
-         // Continue entity movement by adding velocity to all
-        if (Keyboard.GetState().IsKeyDown(Keys.I))
+        var keyboard = Keyboard.GetState();
+        if (GamePad.GetState(PlayerIndex.One).Buttons.Back == ButtonState.Pressed || keyboard.IsKeyDown(Keys.Escape))
         {
-            // Query for velocity entities and remove their velocity to make them stop moving.
-            var queryDesc = new QueryDescription().WithNone<Velocity>();
-            _world.Add(in queryDesc, new Velocity { Vector2 = _random.NextVector2(-0.25f, 0.25f) });
+            Exit();
         }
 
-        // Pause entity movement by removing velocity from all
-        if (Keyboard.GetState().IsKeyDown(Keys.O))
-        {
-            // Query for velocity entities and remove their velocity to make them stop moving.
-            var queryDesc = new QueryDescription().WithAll<Velocity>();
-            _world.Remove<Velocity>(in queryDesc);
-        }
+        // Forward the keyboard state as an event to everyone who is interested in it, through the eventbus.
+        var keyboardEvent = (_world, keyboard);
+        EventBus.Send(ref keyboardEvent);
 
-        // Add a random amount of new entities
-        if (Keyboard.GetState().IsKeyDown(Keys.K))
-        {
-            // Bulk create entities
-            var amount = Random.Shared.Next(0, 500);
-            Span<Entity> entities = stackalloc Entity[amount];
-            _world.Create(entities,[typeof(Position), typeof(Velocity), typeof(Sprite)], amount);
+        HandleInput(keyboard);
+        RunPhases(_updateSystems, gameTime);
+        ShowProfile(gameTime);
 
-            // Set variables
-            foreach (var entity in entities)
-            { 
+        // No system runs right now, so the inspector may look at the world and the systems.
+        _inspector?.Tick();
 
-#if DEBUG_PUREECS || RELEASE_PUREECS
-                _world.Set(entity,
-                    new Position { Vector2 = _random.NextVector2(GraphicsDevice.Viewport.Bounds) },
-                    new Velocity { Vector2 = _random.NextVector2(-0.25f, 0.25f) },
-                    new Sprite { Texture2D = _texture2D, Color = _random.NextColor() }
-                );
-#else
-                entity.Set(
-                    new Position { Vector2 = _random.NextVector2(GraphicsDevice.Viewport.Bounds) },
-                    new Velocity { Vector2 = _random.NextVector2(-0.25f, 0.25f) },
-                    new Sprite { Texture2D = _texture2D, Color = _random.NextColor() }
-                );
-#endif
-            }
-        }
-
-        // Remove a random amount of new entities
-        if (Keyboard.GetState().IsKeyDown(Keys.L))
-        {
-            // Find all entities
-            var entities = new Entity[_world.Size];
-            _world.GetEntities(new QueryDescription(), entities.AsSpan());
-
-            // Delete random entities
-            var amount = Random.Shared.Next(0, Math.Min(500, entities.Length));
-            for (var index = 0; index < amount; index++)
-            {
-                var randomIndex = _random.Next(0, entities.Length);
-                var randomEntity = entities[randomIndex];
-
-#if DEBUG_PUREECS || RELEASE_PUREECS
-                if (_world.IsAlive(randomEntity))
-#else
-                if (randomEntity.IsAlive())
-#endif
-                {
-                    _world.Destroy(randomEntity);
-                }
-
-                entities[randomIndex] = Entity.Null;
-            }
-        }
-        
-        // Update systems
-        _systems.BeforeUpdate(in gameTime);
-        _systems.Update(in gameTime);
-        _systems.AfterUpdate(in gameTime);
+        _previousKeyboard = keyboard;
         base.Update(gameTime);
     }
-    
+
+    /// <inheritdoc />
     protected override void Draw(GameTime gameTime)
     {
         _graphics.GraphicsDevice.Clear(Color.CornflowerBlue);
-        
-        // Update draw system and draw stuff
-        _drawSystem.BeforeUpdate(in gameTime);
-        _drawSystem.Update(in gameTime);
-        _drawSystem.AfterUpdate(in gameTime);
+        RunPhases(_drawSystems, gameTime);
         base.Draw(gameTime);
     }
 
+    /// <inheritdoc />
     protected override void EndRun()
     {
         base.EndRun();
-        
-        // Destroy world and shutdown the jobscheduler 
+
+        _inspectorServer?.Dispose();
+        _inspector?.Dispose();
+        _updateSystems.Dispose();
+        _drawSystems.Dispose();
         World.Destroy(_world);
         _jobScheduler.Dispose();
-        
-        // Dispose systems
-        _systems.Dispose();
+    }
+
+    /// <summary>
+    ///     Changes the world and the systems depending on the pressed keys.
+    /// </summary>
+    private void HandleInput(KeyboardState keyboard)
+    {
+        if (keyboard.IsKeyDown(Keys.I))
+        {
+            _spawner.StartMovement();
+        }
+
+        if (keyboard.IsKeyDown(Keys.O))
+        {
+            _spawner.StopMovement();
+        }
+
+        if (keyboard.IsKeyDown(Keys.K))
+        {
+            _spawner.SpawnTemporary(_random.Next(MaximumSpawnAmount));
+        }
+
+        if (keyboard.IsKeyDown(Keys.L))
+        {
+            _spawner.DestroyRandom(_random.Next(MaximumSpawnAmount));
+        }
+
+        // Systems can be switched off, they are skipped until they are enabled again.
+        if (WasPressed(keyboard, Keys.P))
+        {
+            _movementSystem.Enabled = !_movementSystem.Enabled;
+        }
+
+        if (WasPressed(keyboard, Keys.D))
+        {
+            _debugSystem.Enabled = !_debugSystem.Enabled;
+        }
+    }
+
+    private bool WasPressed(KeyboardState keyboard, Keys key)
+    {
+        return keyboard.IsKeyDown(key) && _previousKeyboard.IsKeyUp(key);
+    }
+
+    /// <summary>
+    ///     Shows how long each system took in the title of the window, once per interval.
+    /// </summary>
+    private void ShowProfile(GameTime gameTime)
+    {
+        if (gameTime.TotalGameTime - _lastProfile < ProfileInterval)
+        {
+            return;
+        }
+
+        _lastProfile = gameTime.TotalGameTime;
+        Window.Title = $"{_world.Size} entities | {_profiler.CreateReport()}";
+    }
+
+    private static void RunPhases(ISystem<GameTime> systems, GameTime gameTime)
+    {
+        systems.BeforeUpdate(in gameTime);
+        systems.Update(in gameTime);
+        systems.AfterUpdate(in gameTime);
     }
 }

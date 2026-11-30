@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <Import Project="..\build\ArchReference.props" />
+
+    <PropertyGroup>
+        <TargetFrameworks>net8.0;netstandard2.1</TargetFrameworks>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <LangVersion>11</LangVersion>
+        <RootNamespace>Arch.Extended.Inspector.Systems</RootNamespace>
+        <GenerateDocumentationFile>true</GenerateDocumentationFile>
+        <IsPackable>false</IsPackable>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <!-- netstandard2.1 lacks IsExternalInit, which records and init need: every assembly carries its own internal copy of the polyfill, so the core's file is linked in. -->
+        <Compile Include="..\Arch.Extended.Inspector\Internal\IsExternalInit.cs" Link="Internal\IsExternalInit.cs" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Arch.Extended.Inspector\Arch.Extended.Inspector.csproj" />
+        <ProjectReference Include="..\Arch.System\Arch.System.csproj" />
+    </ItemGroup>
+
+</Project>

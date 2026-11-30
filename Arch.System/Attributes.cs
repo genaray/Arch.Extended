@@ -1,4 +1,4 @@
-﻿namespace Arch.System;
+namespace Arch.System;
 
 /// <summary>
 ///     Marks a method to generate a high performance query for it. 
@@ -8,8 +8,25 @@ public class QueryAttribute : global::System.Attribute
 {
     /// <summary>
     /// If set to true, Query will be run in parallel.
+    /// The method must be static, and its <see cref="DataAttribute"/> parameters are copied into the job, so they can not be passed by reference.
     /// </summary>
     public bool Parallel { get; set; }
+
+    /// <summary>
+    /// The <see cref="SystemPhase"/> in which the generated system runs this query automatically.
+    /// </summary>
+    public SystemPhase Phase { get; set; } = SystemPhase.Update;
+
+    /// <summary>
+    /// The order in which the queries of one <see cref="Phase"/> run, lower values run first.
+    /// Queries with the same order run in the order they are declared in.
+    /// </summary>
+    public int Order { get; set; }
+
+    /// <summary>
+    /// If set to false the query is only generated and never run automatically, call its generated method yourself.
+    /// </summary>
+    public bool AutoRun { get; set; } = true;
 }
 
 /// <summary>
@@ -103,5 +120,49 @@ public class ExclusiveAttribute : global::System.Attribute
     public ExclusiveAttribute(params Type[] componentTypes)
     {
         ComponentTypes = componentTypes;
+    }
+}
+
+/// <summary>
+///     Orders a system after another one inside a <see cref="Group{T}"/>.
+///     The other system is matched by type, derived types match as well. Types that are not part of the group are ignored.
+/// </summary>
+[global::System.AttributeUsage(global::System.AttributeTargets.Class, AllowMultiple = true, Inherited = false)]
+public class UpdateAfterAttribute : global::System.Attribute
+{
+    /// <summary>
+    /// The type of the system this system runs after.
+    /// </summary>
+    public Type SystemType { get; }
+
+    /// <summary>
+    /// Constructs an attribute that orders the annotated system after <paramref name="systemType"/>.
+    /// </summary>
+    /// <param name="systemType">The type of the system this system runs after.</param>
+    public UpdateAfterAttribute(Type systemType)
+    {
+        SystemType = systemType;
+    }
+}
+
+/// <summary>
+///     Orders a system before another one inside a <see cref="Group{T}"/>.
+///     The other system is matched by type, derived types match as well. Types that are not part of the group are ignored.
+/// </summary>
+[global::System.AttributeUsage(global::System.AttributeTargets.Class, AllowMultiple = true, Inherited = false)]
+public class UpdateBeforeAttribute : global::System.Attribute
+{
+    /// <summary>
+    /// The type of the system this system runs before.
+    /// </summary>
+    public Type SystemType { get; }
+
+    /// <summary>
+    /// Constructs an attribute that orders the annotated system before <paramref name="systemType"/>.
+    /// </summary>
+    /// <param name="systemType">The type of the system this system runs before.</param>
+    public UpdateBeforeAttribute(Type systemType)
+    {
+        SystemType = systemType;
     }
 }

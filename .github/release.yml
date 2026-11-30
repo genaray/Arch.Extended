@@ -1,0 +1,22 @@
+# .github/release.yml
+#
+# Tells GitHub how to group the pull requests of the release notes it generates.
+
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+  categories:
+    - title: New Features 🎉
+      labels:
+        - enhancement
+        - feature
+    - title: Bug fixes 🛠
+      labels:
+        - bug
+    - title: Documentation 📖
+      labels:
+        - documentation
+    - title: Other Changes
+      labels:
+        - '*'
