@@ -1,0 +1,25 @@
+<Project>
+
+    <!--
+        Decides how a project references Arch.
+
+        By default the released NuGet package is used, so nothing that is built or published depends on an unreleased version.
+        To try the code against a local checkout of Arch (for example an upcoming release) pass:
+
+            dotnet test -p:ArchSource=local
+            dotnet test -p:ArchSource=local -p:ArchLocalPath=/path/to/Arch/src/Arch/Arch.csproj
+    -->
+    <PropertyGroup>
+        <ArchVersion Condition="'$(ArchVersion)' == ''">3.0.0</ArchVersion>
+        <ArchLocalPath Condition="'$(ArchLocalPath)' == ''">$(MSBuildThisFileDirectory)..\..\Arch\src\Arch\Arch.csproj</ArchLocalPath>
+    </PropertyGroup>
+
+    <ItemGroup Condition="'$(ArchSource)' != 'local'">
+        <PackageReference Include="Arch" Version="$(ArchVersion)" />
+    </ItemGroup>
+
+    <ItemGroup Condition="'$(ArchSource)' == 'local'">
+        <ProjectReference Include="$(ArchLocalPath)" />
+    </ItemGroup>
+
+</Project>
