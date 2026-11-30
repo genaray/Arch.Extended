@@ -2,13 +2,10 @@
 
 import { h } from '../lib/dom.js';
 import { icon } from '../lib/icons.js';
-import { attentionItems } from '../lib/attention.js';
-import { timeChart } from '../lib/charts.js';
+import { legend, timeChart } from '../lib/charts.js';
 import { frameChart } from '../lib/frame-chart.js';
-import { FRAME_BUDGET_MS, describeFrames, frameStats } from '../lib/frames.js';
-import { describeGc, summarizeGc } from '../lib/gc.js';
+import { FRAME_BUDGET_MS, attentionItems, describeFrames, describeGc, frameStats, summarizeGc } from '../lib/health.js';
 import { bytes, ms, number, percent, plural } from '../lib/format.js';
-import { vizVar } from '../lib/palette.js';
 import { emptyState, kpi, section, tabs } from '../lib/ui.js';
 
 const SHOWN_ATTENTION = 5;
@@ -71,11 +68,12 @@ function trendPanel(state, ctx) {
   const trend = TRENDS.find(candidate => candidate.value === ui.trend) ?? TRENDS[0];
 
   return section(
-    { title: 'Trends', hint: trend.hint, actions: tabsOf(ui, ctx) },
+    { title: 'Trends', hint: trend.hint, actions: trendTabs(ui, ctx) },
     trendChart(trend.value, state, ctx));
 }
 
-function tabsOf(ui, ctx) {
+/** The tabs that choose what the large chart shows. */
+function trendTabs(ui, ctx) {
   return tabs({
     label: 'Trend',
     options: TRENDS.map(({ value, label }) => ({ value, label })),
@@ -118,7 +116,7 @@ function framesChart(state, ctx) {
 
   return h('div', {},
     frameChart(frames, { height: CHART_HEIGHT, onSelect: index => ctx.showFrame(state, index) }),
-    frames.systems.length === 0 ? null : legendBelow(frames.systems),
+    frames.systems.length === 0 ? null : legend(frames.systems),
     h('p', { class: 'chart-caption' }, describeFrames(stats)));
 }
 
@@ -137,13 +135,7 @@ function stackedChart(history, series, format, emptyText, marker) {
 
   return h('div', {},
     timeChart({ times: history.times, series, stacked: true, format, marker, height: CHART_HEIGHT, label: 'What the systems did per update' }),
-    legendBelow(series));
-}
-
-/** The names of the series of a chart, each next to its color. */
-function legendBelow(series) {
-  return h('ul', { class: 'legend legend--below' }, series.map(item =>
-    h('li', { class: 'legend-item' }, h('span', { class: 'swatch', style: { background: vizVar(item.name) } }), item.name)));
+    legend(series));
 }
 
 // ---- What needs a look ------------------------------------------------------------------------
@@ -186,6 +178,7 @@ function attentionLine(item, state, ctx) {
       icon('chevron-right')));
 }
 
+/** A quiet button that leads to another view. */
 function linkButton(label, onClick) {
   return h('button', { class: 'btn btn--quiet btn--sm', type: 'button', onClick }, label, icon('chevron-right'));
 }

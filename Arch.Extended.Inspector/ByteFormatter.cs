@@ -3,9 +3,10 @@ using System.Globalization;
 namespace Arch.Extended.Inspector;
 
 /// <summary>
-///     Formats byte counts for human readable messages.
+///     The <see cref="ByteFormatter"/> class
+///     formats byte counts for human readable messages, the advisors use it for theirs.
 /// </summary>
-internal static class ByteFormatter
+public static class ByteFormatter
 {
     private const int BytesPerUnit = 1024;
 

@@ -1,26 +1,43 @@
 /**
- * Starts the dashboard: wires the store, the shell, the command palette and the views together.
+ * How the dashboard fits together
  *
- * Everything the user chose lives in the one object ui. The views never change it directly, they call ctx.set(change), which runs the change and
- * renders again. The poller asks the server for what the open view needs and renders after every round, unless the dashboard is paused.
+ * The dashboard is plain ES modules without a build step. This file is the entry point and holds the one place where everything meets.
+ * The data flows in one direction and comes back as events:
+ *
+ *   1. store.js       The poller asks the server (/api/state every half second, and what the open view needs besides: metrics, entities)
+ *                     and puts the answers into the store. The store knows nothing of the page.
+ *   2. app.js         After every round the poller calls render(). It draws the shell and the open view from the shown state: the latest one
+ *                     from the store, or the frozen one while the dashboard is paused.
+ *   3. shell.js       The frame around the views: sidebar, top bar, status. Built once, updated in place.
+ *   4. views/*.js     A view is one function, render(state, ctx), that returns the elements of the page. It reads the state, the choices of the
+ *                     user (ctx.ui) and what the poller learned besides (ctx.store). Views are listed in views/index.js.
+ *   5. user events    A click or a key calls ctx.set(change). The change edits ctx.ui, then the page renders again, and if the view
+ *                     needs other data from the server (a new filter), ctx.refresh() asks the poller to ask at once.
+ *
+ * Everything the user chose lives in the one object ui below. The views never change it directly, they go through ctx. What a view shows is
+ * a function of (state, ui, store), so there is no other state to keep in line.
+ *
+ * lib/ holds what the modules share: dom.js builds elements, ui.js and table.js the parts of a page, charts.js the charts, theme.js the colors,
+ * format.js the numbers. The modules with pure logic (health.js, systems.js, entities.js, timeline-*.js, ...) know nothing of the page and have tests.
  */
 
 import { h, replace, replacePreservingFocus } from './lib/dom.js';
 import { icon } from './lib/icons.js';
-import { DEFAULT_QUERY, emptyBuilder, hashFor, parseHash } from './lib/entities.js';
-import { spikeKey, viewAroundSpike } from './lib/spikes.js';
-import { clampView, viewAround } from './lib/timeline-model.js';
+import { DEFAULT_QUERY, emptyBuilder } from './lib/entities.js';
+import { spikeKey } from './lib/health.js';
+import { buildReport, createSnapshot, parseSnapshot, snapshotFileName } from './lib/share.js';
+import { clampView, viewAround, viewAroundSpike } from './lib/timeline-view.js';
 import { saveFile, toast, copy } from './lib/ui.js';
-import { buildReport } from './lib/report.js';
-import { createSnapshot, parseSnapshot, snapshotFileName } from './lib/snapshot.js';
-import { createCommandPalette } from './lib/palette-dialog.js';
+import { createCommandPalette } from './lib/command-palette.js';
 import { cycleTheme, currentChoice, initTheme } from './lib/theme.js';
 import { createShell } from './shell.js';
 import { createPoller, createStore } from './store.js';
-import { VIEWS } from './views/index.js';
+import { VIEWS, hashFor, parseHash } from './views/index.js';
 
 /** How much room around a frame the timeline shows when it jumps to it, as a share of the length of the frame on each side. */
 const FRAME_VIEW_PADDING = 0.15;
+
+// ---- What the user chose ---------------------------------------------------------------------------
 
 const store = createStore();
 
@@ -62,6 +79,8 @@ const ui = {
     showEqual: false
   }
 };
+
+// ---- The context of the views ----------------------------------------------------------------------
 
 /**
  * What the views get to work with. It is the only way for a view to change something: it holds the choices of the user (ui), the data of the poller (store)
@@ -128,6 +147,8 @@ const context = {
   }
 };
 
+// ---- Asking the server -----------------------------------------------------------------------------
+
 const poller = createPoller(store, {
   wants: () => ({
     metrics: ui.view === 'metrics' && !ui.recording,
@@ -140,16 +161,74 @@ const poller = createPoller(store, {
   onUpdate: () => (ui.paused ? renderShell() : render())
 });
 
-const palette = createCommandPalette(commands);
-const shareItems = [
-  { label: 'Save snapshot', hint: 'The current state as a file', run: saveSnapshot },
-  { label: 'Open snapshot…', hint: 'Look at a saved state', run: openSnapshot },
-  { label: 'Copy report', hint: 'Markdown for a pull request or bug report', run: copyReport }
-];
-const shell = createShell(VIEWS, { onTogglePause: togglePause, onCycleTheme: cycleTheme, onSearch: palette.open, shareItems });
+// ---- Drawing the page ------------------------------------------------------------------------------
 
-document.getElementById('app').replaceWith(shell.element);
-document.body.append(palette.element);
+/** Shows the page: updates the address, the shell and the view. */
+function render() {
+  syncHash();
+  renderShell();
+  renderView();
+}
+
+/** Updates the sidebar, the title and the status, which change even while the dashboard is paused. */
+function renderShell() {
+  const state = shownState();
+  shell.update({
+    view: currentView(),
+    findings: state?.findings.length ?? 0,
+    connected: store.connected,
+    paused: ui.paused,
+    themeChoice: currentChoice(),
+    worldId: state?.world.id ?? null
+  });
+}
+
+/** Draws the open view from the state that is shown. A view that throws is replaced by a message, so one bug does not take the page down. */
+function renderView() {
+  const state = shownState();
+
+  if (!state) {
+    replace(shell.content, waiting());
+    return;
+  }
+
+  try {
+    replacePreservingFocus(shell.content, ui.recording ? recordingBanner() : null, currentView().render(state, context));
+  } catch (error) {
+    console.error(error);
+    replace(shell.content, h('p', { class: 'empty', role: 'alert' }, `The ${currentView().title} view failed: ${error.message}`));
+  }
+}
+
+/** Tells that what is shown is a file, not the game, and how to get back. */
+function recordingBanner() {
+  return h('div', { class: 'banner banner--page', role: 'status' },
+    icon('info'),
+    h('span', {}, `Showing the snapshot ${ui.recording.name}, saved ${ui.recording.savedAt.toLocaleString()}. Nothing here updates.`),
+    h('button', { class: 'btn btn--sm', type: 'button', onClick: backToLive }, 'Back to live'));
+}
+
+/** What is shown before the first state arrived. */
+function waiting() {
+  return h('div', { class: 'waiting' },
+    h('img', { class: 'waiting-mark', src: '/brand/arch-mark.png', alt: '' }),
+    h('p', { class: 'waiting-title' }, store.connected ? 'Waiting for the game' : 'Looking for the game'),
+    h('p', { class: 'muted' }, store.connected
+      ? 'The inspector is running, the first state arrives as soon as the game has finished a frame.'
+      : 'The dashboard can not reach the game. Is it still running?'));
+}
+
+/** The view that is open. */
+function currentView() {
+  return VIEWS.find(candidate => candidate.id === ui.view);
+}
+
+/** The state the views are drawn from: the frozen one while the dashboard is paused, otherwise the latest. */
+function shownState() {
+  return ui.paused ? ui.frozen : store.state;
+}
+
+// ---- The address ------------------------------------------------------------------------------------
 
 /** Applies the address to the choices of the user. Returns false if it names no view. */
 function applyHash() {
@@ -174,15 +253,7 @@ function syncHash() {
   }
 }
 
-/** The view that is open. */
-function currentView() {
-  return VIEWS.find(candidate => candidate.id === ui.view);
-}
-
-/** The state the views are drawn from: the frozen one while the dashboard is paused, otherwise the latest. */
-function shownState() {
-  return ui.paused ? ui.frozen : store.state;
-}
+// ---- Actions ---------------------------------------------------------------------------------------
 
 /** Saves the state that is shown to a file. */
 function saveSnapshot() {
@@ -256,6 +327,8 @@ function togglePause() {
   render();
 }
 
+// ---- Commands and keys -----------------------------------------------------------------------------
+
 /** What the command palette offers right now. */
 function commands() {
   const state = shownState();
@@ -278,61 +351,6 @@ function commands() {
   return entries;
 }
 
-/** Shows the page: updates the address, the shell and the view. */
-function render() {
-  syncHash();
-  renderShell();
-  renderView();
-}
-
-/** Updates the sidebar, the title and the status, which change even while the dashboard is paused. */
-function renderShell() {
-  const state = shownState();
-  shell.update({
-    view: currentView(),
-    findings: state?.findings.length ?? 0,
-    connected: store.connected,
-    paused: ui.paused,
-    themeChoice: currentChoice(),
-    worldId: state?.world.id ?? null
-  });
-}
-
-/** Draws the open view from the state that is shown. A view that throws is replaced by a message, so one bug does not take the page down. */
-function renderView() {
-  const state = shownState();
-
-  if (!state) {
-    replace(shell.content, waiting());
-    return;
-  }
-
-  try {
-    replacePreservingFocus(shell.content, ui.recording ? recordingBanner() : null, currentView().render(state, context));
-  } catch (error) {
-    console.error(error);
-    replace(shell.content, h('p', { class: 'empty', role: 'alert' }, `The ${currentView().title} view failed: ${error.message}`));
-  }
-}
-
-/** Tells that what is shown is a file, not the game, and how to get back. */
-function recordingBanner() {
-  return h('div', { class: 'banner banner--page', role: 'status' },
-    icon('info'),
-    h('span', {}, `Showing the snapshot ${ui.recording.name}, saved ${ui.recording.savedAt.toLocaleString()}. Nothing here updates.`),
-    h('button', { class: 'btn btn--sm', type: 'button', onClick: backToLive }, 'Back to live'));
-}
-
-/** What is shown before the first state arrived. */
-function waiting() {
-  return h('div', { class: 'waiting' },
-    h('img', { class: 'waiting-mark', src: '/brand/arch-mark.png', alt: '' }),
-    h('p', { class: 'waiting-title' }, store.connected ? 'Waiting for the game' : 'Looking for the game'),
-    h('p', { class: 'muted' }, store.connected
-      ? 'The inspector is running, the first state arrives as soon as the game has finished a frame.'
-      : 'The dashboard can not reach the game. Is it still running?'));
-}
-
 /** Keys: Ctrl+K opens the command palette, 1 to 7 switch the view, P pauses. Typing in a field is left alone. */
 function onKeydown(event) {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
@@ -353,6 +371,19 @@ function onKeydown(event) {
     togglePause();
   }
 }
+
+// ---- Start -----------------------------------------------------------------------------------------
+
+const palette = createCommandPalette(commands);
+const shareItems = [
+  { label: 'Save snapshot', hint: 'The current state as a file', run: saveSnapshot },
+  { label: 'Open snapshot…', hint: 'Look at a saved state', run: openSnapshot },
+  { label: 'Copy report', hint: 'Markdown for a pull request or bug report', run: copyReport }
+];
+const shell = createShell(VIEWS, { onTogglePause: togglePause, onCycleTheme: cycleTheme, onSearch: palette.open, shareItems });
+
+document.getElementById('app').replaceWith(shell.element);
+document.body.append(palette.element);
 
 window.addEventListener('hashchange', () => {
   applyHash();

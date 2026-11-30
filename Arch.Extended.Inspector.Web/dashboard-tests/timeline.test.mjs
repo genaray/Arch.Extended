@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { LANE_PADDING, ROW_HEIGHT, assignRows, buildLanes, groupThreads, isInView, lanesHeight, locate, spanAt, spikeAt, systemOf } from '../wwwroot/lib/timeline-lanes.js';
 import {
-  MIN_VIEW_US, ROW_HEIGHT, LANE_PADDING, assignRows, buildLanes, clampView, clipMiddle, duration, effectiveView, fullView, isFullView, isInView, lanesHeight,
-  groupThreads, locate, viewAround, niceStep, panView, spanAt, spikeAt, systemOf, timeTicks, toTime, toX, trailingView, zoomView
-} from '../wwwroot/lib/timeline-model.js';
+  MIN_VIEW_US, clampView, duration, effectiveView, fullView, niceStep, panView, timeTicks, toTime, toX, trailingView, viewAround, viewAroundSpike, zoomView
+} from '../wwwroot/lib/timeline-view.js';
 
 const span = (name, thread, startUs, durationUs) => ({ name, thread, core: 0, startUs, durationUs });
 const WINDOW = 2_000_000;
@@ -15,19 +15,10 @@ test('spans of one system share a name, whatever the phase', () => {
   assert.equal(systemOf('.hidden'), '.hidden');
 });
 
-test('clipMiddle keeps the end of a name, where threads of one pool differ', () => {
-  assert.equal(clipMiddle('Main', 24), 'Main');
-  assert.notEqual(clipMiddle('JobScheduler worker 4', 14), clipMiddle('JobScheduler worker 5', 14));
-  assert.equal(clipMiddle('JobScheduler worker 4', 14).length, 14);
-  assert.ok(clipMiddle('JobScheduler worker 4', 14).endsWith('er 4'));
-});
-
 test('the full view is the whole window and the trailing view is its end', () => {
   assert.deepEqual(fullView(WINDOW), { startUs: 0, endUs: WINDOW });
   assert.deepEqual(trailingView(WINDOW, 500), { startUs: 1_500_000, endUs: WINDOW });
   assert.deepEqual(trailingView(WINDOW, 60_000), fullView(WINDOW), 'a trailing view longer than the window is the window');
-  assert.equal(isFullView(fullView(WINDOW), WINDOW), true);
-  assert.equal(isFullView(trailingView(WINDOW, 500), WINDOW), false);
 });
 
 test('clampView keeps a view inside the window and wide enough', () => {
@@ -256,4 +247,23 @@ test('viewAround never gives a view shorter than a millisecond', () => {
 
   assert.equal(view.endUs - view.startUs, 1000);
   assert.ok(view.startUs < 5_000 && view.endUs > 5_010);
+});
+
+// ---- the view around a slow run ---------------------------------------------------------------
+
+const slowRun = (changes = {}) => ({ name: 'Movement', durationMs: 12, startUs: 500_000, allocatedBytes: 0, collectionGeneration: -1, ...changes });
+
+test('the view around a spike has room on both sides and keeps the run in the middle', () => {
+  const view = viewAroundSpike(slowRun());
+
+  assert.equal(view.endUs - view.startUs, 36_000);
+  assert.equal(view.startUs, 500_000 - 12_000);
+  assert.equal((view.startUs + view.endUs) / 2, 500_000 + 6_000, 'the middle of the view is the middle of the run');
+});
+
+test('the view around a very short spike is at least a millisecond wide', () => {
+  const view = viewAroundSpike(slowRun({ durationMs: 0.1, startUs: 5_000 }));
+
+  assert.equal(view.endUs - view.startUs, 1_000);
+  assert.ok(view.startUs < 5_000 && view.endUs > 5_100);
 });

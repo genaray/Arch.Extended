@@ -1,6 +1,11 @@
-/** Questions about entities that need no page: building requests, finding what changed, turning values into plain data. */
+/**
+ * Questions about entities that need no page: the filters of the list, building requests, finding what changed, turning values into plain data
+ * and comparing two entities. Pure functions, the store and the views of the entities use them.
+ */
 
 import { number } from './format.js';
+
+// ---- What the user filters by ----------------------------------------------------------------------
 
 /**
  * The query of the entity list before the user filters anything. with, any and without are lists of full component type names,
@@ -56,6 +61,8 @@ export function describeWhere(filter) {
 export function shortName(fullName) {
   return fullName.split('.').at(-1);
 }
+
+// ---- Asking the server -----------------------------------------------------------------------------
 
 /** How long a changed value stays marked, so the eye has time to find it. */
 export const CHANGE_MARK_MS = 1600;
@@ -114,6 +121,8 @@ export function queryKey(query) {
 export function entityKey(id, version) {
   return `${id}:${version}`;
 }
+
+// ---- Watching an entity change ---------------------------------------------------------------------
 
 /** Walks a value and everything inside of it, parents before their parts. Gives [path, value], the path of a part is the path of its parent and its name. */
 function* walkValue(value, path) {
@@ -214,6 +223,8 @@ export function changedPaths(before, after) {
   return changed;
 }
 
+// ---- Copying an entity -----------------------------------------------------------------------------
+
 /**
  * A value as plain data, for copying into a bug report: structs become objects, collections arrays, numbers numbers.
  *
@@ -254,6 +265,8 @@ export function detailsToPlain(details) {
   };
 }
 
+// ---- The list --------------------------------------------------------------------------------------
+
 /**
  * The range shown by a page, as people count: '1–100 of 3,000'.
  *
@@ -270,28 +283,7 @@ export function pageRange(page) {
   return `${number(from)}–${number(to)} of ${number(page.total)}`;
 }
 
-/**
- * Reads an address like '#entities/7.2': the view, and the entity if there is one. Anything else gives no entity.
- *
- * @param {string} hash The hash of the address of the page.
- * @returns {{ view: string, entity: { id: number, version: number }|null }} The view and the entity.
- */
-export function parseHash(hash) {
-  const [view, rest] = hash.replace(/^#/, '').split('/');
-  const match = /^(\d+)\.(\d+)$/.exec(rest ?? '');
-  return { view, entity: match ? { id: Number(match[1]), version: Number(match[2]) } : null };
-}
-
-/**
- * The address of a view, and of an entity in it. Only the entity view has entities.
- *
- * @param {string} view The id of the view.
- * @param {{ id: number, version: number }|null} entity The selected entity.
- * @returns {string} The hash.
- */
-export function hashFor(view, entity) {
-  return view === 'entities' && entity ? `#entities/${entity.id}.${entity.version}` : `#${view}`;
-}
+// ---- Comparing two entities ------------------------------------------------------------------------
 
 /**
  * The values of an entity that have no parts of their own: path to text, for example 'Position/Vector2/X' to '1.5'.

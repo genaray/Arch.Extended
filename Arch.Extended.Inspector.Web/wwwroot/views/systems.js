@@ -2,11 +2,11 @@
 
 import { h } from '../lib/dom.js';
 import { ago, bytes, decimal, ms, number } from '../lib/format.js';
-import { explainSchedule } from '../lib/access.js';
-import { RECENT_MS } from '../lib/attention.js';
+import { RECENT_MS } from '../lib/health.js';
 import { icon } from '../lib/icons.js';
-import { PHASES, timingIndex, toggleMember, walk } from '../lib/model.js';
-import { dataTable, emptyState, meterCell, note, section, segmented } from '../lib/ui.js';
+import { PHASES, explainSchedule, timingIndex, walk } from '../lib/systems.js';
+import { dataTable, meterCell } from '../lib/table.js';
+import { emptyState, note, section, segmented, toggleButton, toggleMember } from '../lib/ui.js';
 
 const ALLOCATION_WARNING_BYTES = 1024;
 const CHANGES_WARNING = 100;
@@ -14,9 +14,9 @@ const SCHEDULE_TITLES = { parallel: 'Runs in parallel', alone: 'Runs alone', seq
 const KIND_LABELS = { Group: 'group', ParallelGroup: 'parallel group', FixedStepGroup: 'fixed step group' };
 const CACHE_LABELS = { L1: 'L1', L2: 'L2', L3: 'L3', Memory: 'RAM' };
 
-/** The columns that answer the first question, what does each system cost. Flagged ones are only shown with the details. */
+/** The columns that answer the first question, what does each system cost. Flagged ones are only shown with the details. The name column is completed by render, which needs the context. */
 const COLUMNS = [
-  { key: 'name', title: 'System', className: 'nowrap', render: nameCell },
+  { key: 'name', title: 'System', className: 'nowrap' },
   { key: 'touches', title: 'Touches', className: 'nowrap', detail: true, render: row => (row.isGroup ? null : accessCell(row.node)) },
   { key: 'now', title: 'Now', numeric: true, hint: 'Average time of one run over the last half second', render: row => (row.now === undefined ? '' : ms(row.now)) },
   { key: 'mean', title: 'Mean', numeric: true, hint: 'Average time of one run', render: row => time(row.timing?.meanMs, row.timing) },
@@ -38,24 +38,7 @@ const COLUMNS = [
  */
 export function render(state, ctx) {
   const { ui } = ctx;
-  const timings = timingIndex(state);
-  const insights = new Map(state.systems.insights.map(insight => [insight.name, insight]));
-  const nodes = [...walk(state.systems.roots)];
-  const slowest = Math.max(...nodes.map(({ node }) => timings.get(`${node.name}|${ui.phase}`)?.meanMs ?? 0), Number.EPSILON);
-  const recent = new Map(state.history.systems.map(series => [series.name, series.values.at(-1)]));
-  const recentAllocation = new Map(state.history.systemAllocations.map(series => [series.name, series.values.at(-1)]));
-  const rows = nodes.map(({ node, depth, parent }) => ({
-    node,
-    depth,
-    parent,
-    siblings: parent?.children ?? [],
-    now: recent.get(node.name),
-    allocatedNow: recentAllocation.get(node.name),
-    isGroup: node.kind !== 'System',
-    timing: timings.get(`${node.name}|${ui.phase}`),
-    insight: insights.get(node.name),
-    slowest
-  }));
+  const rows = systemRows(state, ui.phase);
 
   return h('div', { class: 'view-stack' },
     section(
@@ -63,7 +46,7 @@ export function render(state, ctx) {
         title: 'Systems',
         hint: 'In the order they run. Systems of a parallel group that declare what they touch run at the same time.',
         actions: [
-          h('button', { class: 'btn btn--sm', type: 'button', 'aria-pressed': String(ui.systemDetails), onClick: () => ctx.set(() => { ui.systemDetails = !ui.systemDetails; }) }, 'Details'),
+          toggleButton({ pressed: ui.systemDetails, onClick: () => ctx.set(() => { ui.systemDetails = !ui.systemDetails; }) }, 'Details'),
           segmented({ label: 'Phase', options: PHASES.map(phase => ({ value: phase, label: phase })), value: ui.phase, onChange: phase => ctx.set(() => { ui.phase = phase; }) })
         ],
         flush: true
@@ -77,6 +60,35 @@ export function render(state, ctx) {
             rowDetail: row => (ui.expandedSystems.has(row.node.name) ? systemDetail(row, state, ctx) : null),
             rowClass: row => [row.isGroup ? 'is-group' : '', row.node.enabled ? '' : 'is-disabled'].join(' ').trim() || null
           })));
+}
+
+/**
+ * One row per group and system, in the order they run, with everything the columns need: the timing of the phase, the insight, the latest figures.
+ *
+ * @param {object} state The state of the server.
+ * @param {string} phase The phase whose timings are shown.
+ * @returns {object[]} The rows.
+ */
+function systemRows(state, phase) {
+  const timings = timingIndex(state);
+  const insights = new Map(state.systems.insights.map(insight => [insight.name, insight]));
+  const nodes = [...walk(state.systems.roots)];
+  const slowest = Math.max(...nodes.map(({ node }) => timings.get(`${node.name}|${phase}`)?.meanMs ?? 0), Number.EPSILON);
+  const recent = new Map(state.history.systems.map(series => [series.name, series.values.at(-1)]));
+  const recentAllocation = new Map(state.history.systemAllocations.map(series => [series.name, series.values.at(-1)]));
+
+  return nodes.map(({ node, depth, parent }) => ({
+    node,
+    depth,
+    parent,
+    siblings: parent?.children ?? [],
+    now: recent.get(node.name),
+    allocatedNow: recentAllocation.get(node.name),
+    isGroup: node.kind !== 'System',
+    timing: timings.get(`${node.name}|${phase}`),
+    insight: insights.get(node.name),
+    slowest
+  }));
 }
 
 /** The name, what kind of group it is, and anything worth knowing about how it takes part in the update. A system can be opened to see why it runs when it does. */
@@ -116,13 +128,29 @@ function accessCell(node) {
     node.reads.filter(name => !writes.has(name)).map(name => entry('read', name)));
 }
 
-/** The time per entity, with the data rate on hover. */
-function perEntityCell(row) {
-  if (!row.insight) {
+/**
+ * A time in milliseconds, with how many runs it is the average of on hover.
+ *
+ * @param {number|undefined} value The time, nothing if the system did not run.
+ * @param {object} [timing] The timing of the system.
+ * @returns {string|HTMLElement} The cell content.
+ */
+function time(value, timing) {
+  return value === undefined ? '' : h('span', { title: timing ? `Average of ${number(timing.count)} runs` : undefined }, ms(value));
+}
+
+
+/** Recent bytes per run. Nothing is good news and says so quietly, an amount that adds up over a frame stands out. */
+function allocationCell(row) {
+  const allocation = row.timing?.allocation;
+  if (!allocation) {
     return '';
   }
 
-  return h('span', { title: `${decimal(row.insight.gbPerSecond)} GB/s of data processed` }, `${decimal(row.insight.nsPerEntity, 1)} ns`);
+  const value = row.allocatedNow ?? allocation.meanBytes;
+  const details = `Average ${bytes(allocation.meanBytes)}, at most ${bytes(allocation.maxBytes)} in one run. The garbage collector ran during ${number(allocation.runsWithCollection)} of ${number(allocation.runs)} runs.`;
+
+  return amount(value, ALLOCATION_WARNING_BYTES, bytes(value), details);
 }
 
 /** Entities changed per run. Nothing is good news and says so quietly. */
@@ -133,7 +161,16 @@ function changesCell(row) {
   }
 
   const title = `${number(changes.total)} entities created, destroyed or moved since the system was first measured`;
-  return h('span', { class: changes.meanPerRun >= CHANGES_WARNING ? 'alloc is-high' : changes.meanPerRun === 0 ? 'alloc faint' : 'alloc', title }, number(changes.meanPerRun));
+  return amount(changes.meanPerRun, CHANGES_WARNING, number(changes.meanPerRun), title);
+}
+
+/** The time per entity, with the data rate on hover. */
+function perEntityCell(row) {
+  if (!row.insight) {
+    return '';
+  }
+
+  return h('span', { title: `${decimal(row.insight.gbPerSecond)} GB/s of data processed` }, `${decimal(row.insight.nsPerEntity, 1)} ns`);
 }
 
 /** What lies behind a system: when it runs and why, and how it stuttered lately. */
@@ -155,26 +192,7 @@ function systemDetail(row, state, ctx) {
             worst.startUs === null ? null : h('button', { class: 'btn btn--quiet btn--sm', type: 'button', onClick: () => ctx.showSpike(state, worst) }, icon('timeline'), 'Show in the timeline'))));
 }
 
-/** Recent bytes per run. Nothing is good news and says so quietly, an amount that adds up over a frame stands out. */
-function allocationCell(row) {
-  const allocation = row.timing?.allocation;
-  if (!allocation) {
-    return '';
-  }
-
-  const value = row.allocatedNow ?? allocation.meanBytes;
-  const details = `Average ${bytes(allocation.meanBytes)}, at most ${bytes(allocation.maxBytes)} in one run. The garbage collector ran during ${number(allocation.runsWithCollection)} of ${number(allocation.runs)} runs.`;
-
-  return h('span', { class: value >= ALLOCATION_WARNING_BYTES ? 'alloc is-high' : value === 0 ? 'alloc faint' : 'alloc', title: details }, bytes(value));
-}
-
-/**
- * A time in milliseconds, with how many runs it is the average of on hover.
- *
- * @param {number|undefined} value The time, nothing if the system did not run.
- * @param {object} [timing] The timing of the system.
- * @returns {string|HTMLElement} The cell content.
- */
-function time(value, timing) {
-  return value === undefined ? '' : h('span', { title: timing ? `Average of ${number(timing.count)} runs` : undefined }, ms(value));
+/** A figure per run. Nothing is good news and says so quietly, an amount that reaches the warning level stands out. */
+function amount(value, warnAt, text, title) {
+  return h('span', { class: value >= warnAt ? 'alloc is-high' : value === 0 ? 'alloc faint' : 'alloc', title }, text);
 }

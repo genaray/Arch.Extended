@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
-import { PALETTE_SIZE, paletteSlot, resetPalette, vizColor, vizVar } from '../wwwroot/lib/palette.js';
+import { PALETTE_SIZE, paletteSlot, resetPalette, vizColor, vizVar } from '../wwwroot/lib/theme.js';
 
 beforeEach(resetPalette);
 

@@ -18,7 +18,7 @@ namespace Arch.Extended.Inspector.Entities;
 ///     How it fits together: <see cref="Inspect(string, object?)"/> looks at the runtime type of a value and picks the matching <see cref="ValueKind"/>. Structs and collections call it again for
 ///     their fields or items, one level deeper, until <see cref="MaxDepth"/> or <see cref="MaxItems"/> stop it. The result is a tree of <see cref="InspectedValue"/>s.
 /// </remarks>
-public static class ObjectInspector
+internal static class ObjectInspector
 {
     /// <summary>
     ///     How many levels of structs are opened.

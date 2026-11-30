@@ -203,6 +203,8 @@ export function createPoller(store, { wants, onUpdate }) {
 /**
  * Reads json. With asResult, an answer that is not ok is not thrown but described.
  * The message is what the server said, or what went wrong on the way.
+ * The cache mode is left at its default on purpose: the server answers with no-cache, so the browser asks again every time,
+ * and with the ETag of /api/state it gets a 304 and reuses its copy while the state did not change.
  *
  * @param {string} url The address.
  * @param {boolean} [asResult=false] Whether to describe failures instead of throwing them.
@@ -211,7 +213,7 @@ export function createPoller(store, { wants, onUpdate }) {
 async function getJson(url, asResult = false) {
   let response;
   try {
-    response = await fetch(url, { cache: 'no-store' });
+    response = await fetch(url);
   } catch (error) {
     if (asResult) {
       return { ok: false, status: 0, message: 'The dashboard can not reach the game.' };

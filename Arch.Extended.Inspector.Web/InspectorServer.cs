@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Primitives;
+using Microsoft.Net.Http.Headers;
 
 namespace Arch.Extended.Inspector.Web;
 
@@ -21,7 +22,7 @@ namespace Arch.Extended.Inspector.Web;
 /// <remarks>
 ///     <para>
 ///         It only reads the <see cref="InspectorState"/> a source published, so it never touches the world or the systems and costs your frame nothing.
-///         The state is turned into JSON once for all clients.
+///         The state is turned into JSON once for all clients, and a client that polls it with the <c>ETag</c> of the state it has gets <c>304</c> without a body until a new one is published.
 ///     </para>
 ///     <para>
 ///         <c>GET /</c> is the dashboard, <c>GET /api/state</c> the state as JSON and <c>GET /api/trace.json</c> the execution trace for <c>https://ui.perfetto.dev</c>.
@@ -29,7 +30,7 @@ namespace Arch.Extended.Inspector.Web;
 ///         <c>GET /metrics</c> serves the metrics in the Prometheus format, <c>GET /api/metrics</c> the same as JSON and <c>GET /api/grafana-dashboard.json</c> a Grafana dashboard for them.
 ///     </para>
 ///     <para>
-///         How it fits together: <see cref="Start"/> builds a small web host and registers the routes. Every request first passes the host check and the cache header, then reaches its handler,
+///         How it fits together: <see cref="Start"/> builds a small web host and registers the routes. Every request first passes the host check and gets the cache header, then reaches its handler,
 ///         which are written below in the order of the routes. The handlers turn the state into the JSON contract with <see cref="StateMapper"/> and <see cref="MetricsMapper"/>,
 ///         or ask the <see cref="IEntitySource"/>, and the dashboard files come from <c>EmbeddedAssets</c> at the end of this file.
 ///     </para>
@@ -54,6 +55,7 @@ public sealed class InspectorServer : IDisposable
 
     private WebApplication? _app;
     private PrometheusExporter? _exporter;
+    private readonly object _cacheLock = new();
     private CachedState? _cache;
 
     /// <summary>
@@ -94,7 +96,7 @@ public sealed class InspectorServer : IDisposable
         var app = builder.Build();
         app.Urls.Add(_options.Url);
         app.Use(RejectUnknownHosts);
-        app.Use(DisableCaching);
+        app.Use(RequireRevalidation);
         app.MapGet("/api/state", GetState);
         app.MapGet("/api/trace.json", GetTrace);
         app.MapGet("/api/entities", GetEntities);
@@ -144,37 +146,44 @@ public sealed class InspectorServer : IDisposable
 
     /// <summary>
     ///     The dashboard is part of the game and changes with it, so the browser has to ask again every time instead of showing the version of last week.
+    ///     <c>no-cache</c> still lets it keep a copy and ask with the <c>ETag</c>, which <c>no-store</c> would forbid.
     /// </summary>
-    private static Task DisableCaching(HttpContext context, Func<Task> next)
+    private static Task RequireRevalidation(HttpContext context, Func<Task> next)
     {
         context.Response.Headers.CacheControl = "no-cache";
         return next();
     }
 
     /// <summary>
-    ///     Serves the state as JSON, or <c>{"ready":false}</c> as long as the source has none.
+    ///     Serves the state as JSON with its <c>ETag</c>, or <c>304</c> without a body if the client already has this state. <c>{"ready":false}</c> as long as the source has none.
     /// </summary>
     private IResult GetState()
     {
         var state = _source.Latest;
-        var json = state is null ? NotReady : GetJson(state);
-        return Results.Bytes(json, "application/json", fileDownloadName: null);
+        if (state is null)
+        {
+            return Results.Bytes(NotReady, "application/json");
+        }
+
+        var cached = GetCached(state);
+        return Results.Bytes(cached.Json, "application/json", entityTag: cached.ETag);
     }
 
     /// <summary>
-    ///     Serializes a state once and hands the same bytes to every client that asks while the state is the latest one.
+    ///     Serializes a state once and hands the same bytes and <c>ETag</c> to every client that asks while the state is the latest one.
     /// </summary>
-    private byte[] GetJson(InspectorState state)
+    private CachedState GetCached(InspectorState state)
     {
-        var cache = _cache;
-        if (cache is not null && ReferenceEquals(cache.State, state))
+        lock (_cacheLock)
         {
-            return cache.Json;
-        }
+            if (_cache is null || !ReferenceEquals(_cache.State, state))
+            {
+                var json = JsonSerializer.SerializeToUtf8Bytes(StateMapper.Map(state, _options.MaxSpans), JsonOptions);
+                _cache = new CachedState(state, json, new EntityTagHeaderValue($"\"{Guid.NewGuid():N}\""));
+            }
 
-        var json = JsonSerializer.SerializeToUtf8Bytes(StateMapper.Map(state, _options.MaxSpans), JsonOptions);
-        _cache = new CachedState(state, json);
-        return json;
+            return _cache;
+        }
     }
 
     /// <summary>
@@ -345,9 +354,9 @@ public sealed class InspectorServer : IDisposable
     }
 
     /// <summary>
-    ///     The JSON of one state.
+    ///     The JSON of one state and the <c>ETag</c> that identifies it. The <c>ETag</c> is random instead of counted, so a client that remembers one from before a restart of the game never mistakes it for a current one.
     /// </summary>
-    private sealed record CachedState(InspectorState State, byte[] Json);
+    private sealed record CachedState(InspectorState State, byte[] Json, EntityTagHeaderValue ETag);
 }
 
 /// <summary>

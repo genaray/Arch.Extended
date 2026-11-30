@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { filterCommands } from '../wwwroot/lib/commands.js';
+import { filterCommands } from '../wwwroot/lib/command-palette.js';
 
 const commands = [
   { id: 'a', label: 'Go to Overview' },

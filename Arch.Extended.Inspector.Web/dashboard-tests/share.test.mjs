@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SNAPSHOT_FORMAT, SNAPSHOT_VERSION, createSnapshot, parseSnapshot, snapshotFileName } from '../wwwroot/lib/snapshot.js';
-import { buildReport } from '../wwwroot/lib/report.js';
+import { SNAPSHOT_FORMAT, SNAPSHOT_VERSION, buildReport, createSnapshot, parseSnapshot, snapshotFileName } from '../wwwroot/lib/share.js';
 
 const state = {
   capturedAt: '2026-11-27T15:30:00.123Z',

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cacheLineMarks, describeLayout, fieldRows, layoutParts, rulerTicks } from '../wwwroot/lib/layout.js';
+import { cacheLineMarks, describeLayout, fieldRows, layoutParts, rulerTicks } from '../wwwroot/lib/component-layout.js';
 
 const field = (name, offset, size, extra = {}) => ({ name, type: 'int', offset, size, isReference: false, inner: null, ...extra });
 const layout = (size, fields, extra = {}) => ({ size, fields, gaps: [], paddingBytes: 0, fitsCacheLines: false, elementsPerCacheLine: 0, ...extra });
