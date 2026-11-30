@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Text;
 using Arch.Core;
 using MessagePack;
+using MessagePack.Formatters;
 
 namespace Arch.Persistence;
 
@@ -62,8 +63,8 @@ internal static class BinaryFormat
     /// </summary>
     /// <param name="output">The <see cref="BinaryOutput"/>.</param>
     /// <param name="world">The <see cref="World"/>.</param>
-    /// <param name="options">The <see cref="MessagePackSerializerOptions"/> for components that hold references.</param>
-    public static void WriteWorld(BinaryOutput output, World world, MessagePackSerializerOptions options)
+    /// <param name="formatters">The <see cref="BinaryFormatters"/> for components that hold references or have a formatter of their own.</param>
+    public static void WriteWorld(BinaryOutput output, World world, BinaryFormatters formatters)
     {
         var export = new WorldExport(world);
 
@@ -82,7 +83,7 @@ internal static class BinaryFormat
         output.WriteInt32(export.Archetypes.Length);
         foreach (var archetype in export.Archetypes)
         {
-            WriteArchetype(output, export, archetype, options);
+            WriteArchetype(output, export, archetype, formatters);
         }
 
         WriteEnd(output);
@@ -91,7 +92,7 @@ internal static class BinaryFormat
     /// <summary>
     ///     Writes an archetype: the positions of its components in the table, then its chunks.
     /// </summary>
-    private static void WriteArchetype(BinaryOutput output, WorldExport export, Archetype archetype, MessagePackSerializerOptions options)
+    private static void WriteArchetype(BinaryOutput output, WorldExport export, Archetype archetype, BinaryFormatters formatters)
     {
         var types = archetype.Signature.Components.ToArray();
 
@@ -111,7 +112,7 @@ internal static class BinaryFormat
 
             foreach (var type in types)
             {
-                ComponentCodec.For(type.Type).WriteBinary(chunk.GetArray(type), chunk.Count, output, options);
+                ComponentCodec.For(type.Type).WriteBinary(chunk.GetArray(type), chunk.Count, output, formatters);
             }
         }
     }
@@ -121,10 +122,10 @@ internal static class BinaryFormat
     /// </summary>
     /// <param name="input">The <see cref="BinaryInput"/>.</param>
     /// <param name="componentTypes">The <see cref="ComponentTypes"/> that find the components by name.</param>
-    /// <param name="options">The <see cref="MessagePackSerializerOptions"/> for components that hold references.</param>
+    /// <param name="formatters">The <see cref="BinaryFormatters"/> for components that hold references or have a formatter of their own.</param>
     /// <returns>The new <see cref="World"/>.</returns>
     /// <exception cref="PersistenceException">If the data can not be read. No world is left behind then.</exception>
-    public static World ReadWorld(BinaryInput input, ComponentTypes componentTypes, MessagePackSerializerOptions options)
+    public static World ReadWorld(BinaryInput input, ComponentTypes componentTypes, BinaryFormatters formatters)
     {
         ReadHeader(input, WorldKind);
         var baseChunkSize = input.ReadInt32();
@@ -146,7 +147,7 @@ internal static class BinaryFormat
             var archetypeCount = input.ReadCount("archetypes");
             for (var index = 0; index < archetypeCount; index++)
             {
-                ReadArchetype(input, restorer, options);
+                ReadArchetype(input, restorer, formatters);
             }
 
             ReadEnd(input);
@@ -162,7 +163,7 @@ internal static class BinaryFormat
     /// <summary>
     ///     Reads an archetype, the mirror of <see cref="WriteArchetype"/>.
     /// </summary>
-    private static void ReadArchetype(BinaryInput input, WorldRestorer restorer, MessagePackSerializerOptions options)
+    private static void ReadArchetype(BinaryInput input, WorldRestorer restorer, BinaryFormatters formatters)
     {
         var positions = new int[input.ReadCount("components of an archetype")];
         for (var index = 0; index < positions.Length; index++)
@@ -182,7 +183,7 @@ internal static class BinaryFormat
 
             foreach (var type in types)
             {
-                ComponentCodec.For(type.Type).ReadBinary(input, chunk.GetArray(type), count, options);
+                ComponentCodec.For(type.Type).ReadBinary(input, chunk.GetArray(type), count, formatters);
             }
 
             restorer.AddChunk(chunk, count);
@@ -197,9 +198,9 @@ internal static class BinaryFormat
     /// <param name="output">The <see cref="BinaryOutput"/>.</param>
     /// <param name="world">The <see cref="World"/>.</param>
     /// <param name="entity">The <see cref="Entity"/>.</param>
-    /// <param name="options">The <see cref="MessagePackSerializerOptions"/> for components that hold references.</param>
+    /// <param name="formatters">The <see cref="BinaryFormatters"/> for components that hold references or have a formatter of their own.</param>
     /// <exception cref="ArgumentException">If the entity does not exist in the world.</exception>
-    public static void WriteEntity(BinaryOutput output, World world, Entity entity, MessagePackSerializerOptions options)
+    public static void WriteEntity(BinaryOutput output, World world, Entity entity, BinaryFormatters formatters)
     {
         var types = ComponentTypes.Of(world, entity);
 
@@ -208,7 +209,7 @@ internal static class BinaryFormat
 
         foreach (var type in types)
         {
-            ComponentCodec.For(type.Type).WriteBinary(world, entity, output, options);
+            ComponentCodec.For(type.Type).WriteBinary(world, entity, output, formatters);
         }
 
         WriteEnd(output);
@@ -220,9 +221,9 @@ internal static class BinaryFormat
     /// <param name="input">The <see cref="BinaryInput"/>.</param>
     /// <param name="world">The <see cref="World"/>.</param>
     /// <param name="componentTypes">The <see cref="ComponentTypes"/> that find the components by name.</param>
-    /// <param name="options">The <see cref="MessagePackSerializerOptions"/> for components that hold references.</param>
+    /// <param name="formatters">The <see cref="BinaryFormatters"/> for components that hold references or have a formatter of their own.</param>
     /// <exception cref="PersistenceException">If the data can not be read.</exception>
-    public static Entity ReadEntity(BinaryInput input, World world, ComponentTypes componentTypes, MessagePackSerializerOptions options)
+    public static Entity ReadEntity(BinaryInput input, World world, ComponentTypes componentTypes, BinaryFormatters formatters)
     {
         ReadHeader(input, EntityKind);
 
@@ -233,7 +234,7 @@ internal static class BinaryFormat
         {
             foreach (var type in types)
             {
-                ComponentCodec.For(type.Type).ReadBinary(input, world, entity, options);
+                ComponentCodec.For(type.Type).ReadBinary(input, world, entity, formatters);
             }
 
             ReadEnd(input);
@@ -556,5 +557,47 @@ internal sealed class BinaryInput
         var span = _data.Span.Slice(Position, length);
         Position += length;
         return span;
+    }
+}
+
+/// <summary>
+///     The <see cref="BinaryFormatters"/> class
+///     holds how components are written in the binary format: the options of MessagePack, and which component types have a formatter of their own.
+/// </summary>
+/// <remarks>
+///     A component without references is plain memory, and plain memory is copied as it is, which is what makes saving fast. Unless a formatter was given for its type:
+///     whoever passes a formatter wants it to be used, to save a smaller or a more stable representation of the component for example.
+/// </remarks>
+internal sealed class BinaryFormatters
+{
+    private readonly HashSet<Type> _customTypes;
+
+    /// <summary>
+    ///     Creates a new <see cref="BinaryFormatters"/>.
+    /// </summary>
+    /// <param name="options">The <see cref="MessagePackSerializerOptions"/>, the formatters of the user are part of its resolver.</param>
+    /// <param name="customFormatters">The formatters the user gave, to find out for which component types there is one.</param>
+    public BinaryFormatters(MessagePackSerializerOptions options, IEnumerable<IMessagePackFormatter> customFormatters)
+    {
+        Options = options;
+        _customTypes = customFormatters
+            .SelectMany(formatter => formatter.GetType().GetInterfaces())
+            .Where(type => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IMessagePackFormatter<>))
+            .Select(type => type.GetGenericArguments()[0])
+            .ToHashSet();
+    }
+
+    /// <summary>
+    ///     The <see cref="MessagePackSerializerOptions"/> that write and read components with a formatter.
+    /// </summary>
+    public MessagePackSerializerOptions Options { get; }
+
+    /// <summary>
+    ///     If the user gave a formatter for a component type.
+    /// </summary>
+    /// <param name="type">The component <see cref="Type"/>.</param>
+    public bool HasFormatterFor(Type type)
+    {
+        return _customTypes.Contains(type);
     }
 }
