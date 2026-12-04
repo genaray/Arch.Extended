@@ -110,6 +110,12 @@ internal static class QueryParser
             diagnostics.Add(DiagnosticModel.Create(Descriptors.ParallelNotStaticId, location, method.Name));
         }
 
+        var isStructural = method.IsMarkedAsStructuralChange();
+        if (isStructural && isParallel)
+        {
+            diagnostics.Add(DiagnosticModel.Create(Descriptors.StructuralParallelId, location, method.Name));
+        }
+
         var parameters = ParseParameters(method, typeModel.System is not null, isParallel, diagnostics);
         var components = parameters.Where(parameter => parameter.Role == ParameterRole.Component).Select(parameter => parameter.ClrType);
 
@@ -117,6 +123,7 @@ internal static class QueryParser
             method.Name,
             method.IsStatic,
             isParallel,
+            isStructural,
             (QueryPhase)queryAttribute.GetNamedArgument("Phase", (int)QueryPhase.Update),
             queryAttribute.GetNamedArgument("Order", 0),
             queryAttribute.GetNamedArgument("AutoRun", true),
@@ -125,7 +132,7 @@ internal static class QueryParser
             ReadFilter(method, AnyAttribute, Enumerable.Empty<string>()),
             ReadFilter(method, NoneAttribute, Enumerable.Empty<string>()),
             ReadFilter(method, ExclusiveAttribute, Enumerable.Empty<string>()),
-            DetectStructuralChange(syntax, method, context.SemanticModel, diagnostics, cancellationToken),
+            isStructural || DetectStructuralChange(syntax, method, context.SemanticModel, diagnostics, cancellationToken),
             location);
 
         return new QueryMethodModel(typeModel, query, diagnostics.ToEquatableArray());
@@ -278,6 +285,7 @@ internal static class QueryParser
 
     /// <summary>
     ///     Checks if the method changes the structure of the world while it is iterated and warns about the first call that does.
+    ///     Only called for methods that are not marked as structural, which is how a query says that it does so on purpose.
     /// </summary>
     /// <returns>True if such a call was found, which makes a generated system run alone in parallel groups.</returns>
     private static bool DetectStructuralChange(MethodDeclarationSyntax syntax, IMethodSymbol method, SemanticModel model, List<DiagnosticModel> diagnostics, CancellationToken cancellationToken)

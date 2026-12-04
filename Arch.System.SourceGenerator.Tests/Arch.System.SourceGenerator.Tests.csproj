@@ -33,6 +33,11 @@
         <CompilerGeneratedFilesOutputPath>Generated</CompilerGeneratedFilesOutputPath>
     </PropertyGroup>
 
+    <!-- Structural queries generate code for the structural pass of Arch, the released Arch package does not have it yet. Compile their test system with -p:ArchSource=local -->
+    <ItemGroup Condition="'$(ArchSource)' != 'local'">
+        <Compile Remove="StructuralCompilation\**\*" />
+    </ItemGroup>
+
     <!-- Remove any bad .cs files that we don't want to include in the compilation -->
     <ItemGroup>
         <Compile Remove="Generated\**\*" />

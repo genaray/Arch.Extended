@@ -224,12 +224,12 @@ public static class EntityBrowser
         }
 
         var data = world.GetEntityData(entity);
-        if (data.Archetype is null || data.Slot.ChunkIndex >= data.Archetype.ChunkCount)
+        if (!world.Archetypes.TryGetById(data.ArchetypeId, out var archetype) || data.Slot.ChunkIndex >= archetype.ChunkCount)
         {
             return false;
         }
 
-        ref var chunk = ref data.Archetype.GetChunk(data.Slot.ChunkIndex);
+        ref var chunk = ref archetype.GetChunk(data.Slot.ChunkIndex);
         if (data.Slot.Index < 0 || data.Slot.Index >= chunk.Count)
         {
             return false;

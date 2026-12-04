@@ -7,24 +7,31 @@
         <TargetFramework>net8.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
-        <RootNamespace>Arch.Extended</RootNamespace>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <RootNamespace>Arch.Extended.Sample</RootNamespace>
         <LangVersion>12</LangVersion>
     </PropertyGroup>
 
     <ItemGroup>
-      <ProjectReference Include="..\Arch.AOT.SourceGenerator\Arch.AOT.SourceGenerator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false"/>
-      <ProjectReference Include="..\Arch.EventBus\Arch.EventBus.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-      <ProjectReference Include="..\Arch.LowLevel\Arch.LowLevel.csproj" />
-      <ProjectReference Include="..\Arch.Persistence\Arch.Persistence.csproj" />
-      <ProjectReference Include="..\Arch.Relationships\Arch.Relationships.csproj" />
-      <ProjectReference Include="..\Arch.System.SourceGenerator\Arch.System.SourceGenerator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-      <ProjectReference Include="..\Arch.Extended.Inspector.Web\Arch.Extended.Inspector.Web.csproj" />
-      <ProjectReference Include="..\Arch.System\Arch.System.csproj" />
+        <!-- Generates the queries of methods marked with [Query] -->
+        <ProjectReference Include="..\Arch.System.SourceGenerator\Arch.System.SourceGenerator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+
+        <ProjectReference Include="..\Arch.System\Arch.System.csproj" />
+        <ProjectReference Include="..\Arch.LowLevel\Arch.LowLevel.csproj" />
+        <ProjectReference Include="..\Arch.Persistence\Arch.Persistence.csproj" />
+        <ProjectReference Include="..\Arch.Extended.Inspector.Web\Arch.Extended.Inspector.Web.csproj" />
     </ItemGroup>
 
+    <!--
+        The sample uses the structural queries of Arch, which the released Arch package does not have yet, so it and all projects it uses have to be built against the local checkout of Arch:
+        dotnet run -c Release -p:ArchSource=local, see build/ArchReference.props. The property has to be passed on the command line, it can not be set in a project, because every project that is referenced needs it as well.
+    -->
+    <Target Name="RequireLocalArch" BeforeTargets="CoreCompile" Condition="'$(ArchSource)' != 'local'">
+        <Error Text="This sample needs the structural queries of Arch, which are not released yet. Run it with: dotnet run -c Release -p:ArchSource=local" />
+    </Target>
+
     <ItemGroup>
-      <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.1.303" />
-      <PackageReference Include="Utf8Json" Version="1.3.7" />
+        <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.1.303" />
     </ItemGroup>
 
 </Project>

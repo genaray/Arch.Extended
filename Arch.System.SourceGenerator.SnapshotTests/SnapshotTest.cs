@@ -217,6 +217,17 @@ internal class SnapshotTest
     }
 
     [Test]
+    public void StructuralCompilation()
+    {
+        if (typeof(World).Assembly.GetType("Arch.Core.StructuralPass") is null)
+        {
+            Assert.Ignore("The referenced Arch has no StructuralPass, use -p:ArchSource=local.");
+        }
+
+        VerifyCompilation(nameof(StructuralCompilation), "StructuralSystem");
+    }
+
+    [Test]
     public void AccessCompilation()
     {
         VerifyCompilation(nameof(AccessCompilation), "AccessSystem", "DerivedAccessSystem", "WorldAccessSystem", "HandWrittenAccessSystem");

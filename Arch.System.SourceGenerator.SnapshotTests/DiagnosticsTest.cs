@@ -1,3 +1,4 @@
+using Arch.Core;
 using Microsoft.CodeAnalysis;
 using NUnit.Framework;
 
@@ -373,5 +374,122 @@ internal class DiagnosticsTest
         Assert.That(result.GeneratorDiagnostics, Is.Empty);
         Assert.That(result.CompilationErrors, Is.Empty, string.Join("\n", result.CompilationErrors));
         Assert.That(result.GeneratedSources["Plain.g.cs"], Does.Contain("KillQuery(global::Arch.Core.World world, global::Arch.Buffer.CommandBuffer buffer)"));
+    }
+
+    /// <summary>
+    ///     The structural queries generate code for the structural pass of Arch, which the released Arch package does not have yet.
+    ///     Tests that compile it are skipped when Arch comes from the package, run them with <c>-p:ArchSource=local</c>.
+    /// </summary>
+    private static void IgnoreWithoutStructuralPass()
+    {
+        if (typeof(World).Assembly.GetType("Arch.Core.StructuralPass") is null)
+        {
+            Assert.Ignore("The referenced Arch has no StructuralPass, use -p:ArchSource=local.");
+        }
+    }
+
+    [Test]
+    public void StructuralQuery_DoesNotWarn_AndMakesTheSystemExclusive()
+    {
+        IgnoreWithoutStructuralPass();
+        var result = Run("""
+            public partial class Killer : BaseSystem<World, float>
+            {
+                public Killer(World world) : base(world) { }
+
+                [Query, StructuralChange]
+                public void Kill(in Entity entity, ref A a) { World.Destroy(entity); }
+            }
+            """);
+
+        Assert.That(result.GeneratorDiagnostics, Is.Empty, string.Join("\n", result.GeneratorDiagnostics));
+        Assert.That(result.CompilationErrors, Is.Empty, string.Join("\n", result.CompilationErrors));
+
+        var source = result.GeneratedSources["Killer.g.cs"];
+        Assert.That(source, Does.Contain("BeginStructuralPass").And.Contain("__chunk.Rows<global::A>()"));
+        Assert.That(source, Does.Contain("var entity = global::System.Runtime.CompilerServices.Unsafe.Add(ref __entities, __index);"));
+        Assert.That(source, Does.Contain("access.RequireExclusive();"));
+    }
+
+    [Test]
+    public void StructuralQuery_CarriesOnlyTheComponentsItWritesTo()
+    {
+        IgnoreWithoutStructuralPass();
+        var result = Run("""
+            public partial class Mixed : BaseSystem<World, float>
+            {
+                public Mixed(World world) : base(world) { }
+
+                [Query, StructuralChange]
+                public void Both(in Entity entity, ref A a, in B b) { World.Add(entity, 1); }
+
+                [Query, StructuralChange]
+                public void ReadOnly(in Entity entity, in A a, in B b) { World.Add(entity, 1); }
+            }
+            """);
+
+        Assert.That(result.CompilationErrors, Is.Empty, string.Join("\n", result.CompilationErrors));
+
+        var source = result.GeneratedSources["Mixed.g.cs"];
+        Assert.That(source, Does.Contain("__chunk.Rows<global::A>()"));
+        Assert.That(source, Does.Contain("__chunk.Rows()"));
+    }
+
+    [Test]
+    public void StructuralQuery_WithMoreWrittenComponentsThanGenericRowsExist_PassesTheirTypes()
+    {
+        IgnoreWithoutStructuralPass();
+        var components = string.Join("\n", Enumerable.Range(0, 11).Select(index => $"public struct C{index} {{ public int Value; }}"));
+        var parameters = string.Join(", ", Enumerable.Range(0, 11).Select(index => $"ref C{index} c{index}"));
+        var result = Run($$"""
+            {{components}}
+
+            public partial class Wide : BaseSystem<World, float>
+            {
+                public Wide(World world) : base(world) { }
+
+                [Query, StructuralChange]
+                public void Run(in Entity entity, {{parameters}}) { World.Add(entity, 1); }
+            }
+            """);
+
+        Assert.That(result.GeneratorDiagnostics, Is.Empty, string.Join("\n", result.GeneratorDiagnostics));
+        Assert.That(result.CompilationErrors, Is.Empty, string.Join("\n", result.CompilationErrors));
+        Assert.That(result.GeneratedSources["Wide.g.cs"], Does.Contain("__chunk.Rows(Run_CarriedTypes)").And.Contain("global::Arch.Core.Component<global::C10>.ComponentType"));
+    }
+
+    [Test]
+    public void StructuralQuery_WithDataAndBuffer_PassesThemToTheChunkMethod()
+    {
+        IgnoreWithoutStructuralPass();
+        var result = Run("""
+            public partial class Buffered : BaseSystem<World, float>
+            {
+                public Buffered(World world) : base(world) { }
+
+                [Query, StructuralChange]
+                public void Run([Data] in float time, in Entity entity, ref A a, CommandBuffer buffer) { World.Add(entity, 1); }
+            }
+            """);
+
+        Assert.That(result.GeneratorDiagnostics, Is.Empty, string.Join("\n", result.GeneratorDiagnostics));
+        Assert.That(result.CompilationErrors, Is.Empty, string.Join("\n", result.CompilationErrors));
+    }
+
+    [Test]
+    public void ParallelStructuralQuery_IsAnError_AndNothingIsGenerated()
+    {
+        var result = Run("""
+            public partial class Both : BaseSystem<World, float>
+            {
+                public Both(World world) : base(world) { }
+
+                [Query(Parallel = true), StructuralChange]
+                public static void Run(ref A a) { }
+            }
+            """);
+
+        AssertSingleDiagnostic(result, "ARCHSYS009", DiagnosticSeverity.Error);
+        Assert.That(result.GeneratedSources, Is.Empty);
     }
 }
