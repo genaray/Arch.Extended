@@ -107,7 +107,8 @@ internal sealed class WorldExport
 ///             <item><description><c>DangerousWorldExtensions.EnsureCapacity</c> makes room in the entity table for an id, <c>GetEntityDataArray</c> is that table, and <c>EntityData</c> and <c>Slot</c> are what it holds for an entity:
 ///             its archetype, its chunk and place in it, and its version.</description></item>
 ///             <item><description><c>DangerousWorldExtensions.SetRecycledEntityIds</c> sets the ids that are given out again, and <c>SetArchetypes</c> adds the archetypes to the world:
-///             it also finds them again by their signature, and adds their entities and chunk capacity to <c>World.Size</c> and <c>World.Capacity</c>.</description></item>
+///             it also finds them again by their signature, and adds their entities and chunk capacity to <c>World.Size</c> and <c>World.Capacity</c>.
+///             An empty world gives them their <c>Archetype.Id</c> in the order of the list, which is what <c>EntityData.ArchetypeId</c> of the entity table refers to.</description></item>
 ///         </list>
 ///     </para>
 /// </remarks>
@@ -297,6 +298,7 @@ internal sealed class WorldRestorer
             World.EnsureCapacity(_entityCapacity);
         }
 
-        World.GetEntityDataArray()[entity.Id] = new EntityData(_archetype, new Slot(index, chunkIndex), entity.Version);
+        // An EntityData stores the id of its archetype. SetArchetypes gives the archetypes of an empty world their ids in the order of the list, so it is the index the archetype will have.
+        World.GetEntityDataArray()[entity.Id] = new EntityData(_archetypes.Count, new Slot(index, chunkIndex), entity.Version);
     }
 }

@@ -7,24 +7,23 @@
         <TargetFramework>net8.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
-        <RootNamespace>Arch.Extended</RootNamespace>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <RootNamespace>Arch.Extended.Sample</RootNamespace>
         <LangVersion>12</LangVersion>
     </PropertyGroup>
 
     <ItemGroup>
-      <ProjectReference Include="..\Arch.AOT.SourceGenerator\Arch.AOT.SourceGenerator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false"/>
-      <ProjectReference Include="..\Arch.EventBus\Arch.EventBus.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-      <ProjectReference Include="..\Arch.LowLevel\Arch.LowLevel.csproj" />
-      <ProjectReference Include="..\Arch.Persistence\Arch.Persistence.csproj" />
-      <ProjectReference Include="..\Arch.Relationships\Arch.Relationships.csproj" />
-      <ProjectReference Include="..\Arch.System.SourceGenerator\Arch.System.SourceGenerator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-      <ProjectReference Include="..\Arch.Extended.Inspector.Web\Arch.Extended.Inspector.Web.csproj" />
-      <ProjectReference Include="..\Arch.System\Arch.System.csproj" />
+        <!-- Generates the queries of methods marked with [Query] -->
+        <ProjectReference Include="..\Arch.System.SourceGenerator\Arch.System.SourceGenerator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+
+        <ProjectReference Include="..\Arch.System\Arch.System.csproj" />
+        <ProjectReference Include="..\Arch.LowLevel\Arch.LowLevel.csproj" />
+        <ProjectReference Include="..\Arch.Persistence\Arch.Persistence.csproj" />
+        <ProjectReference Include="..\Arch.Extended.Inspector.Web\Arch.Extended.Inspector.Web.csproj" />
     </ItemGroup>
 
     <ItemGroup>
-      <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.1.303" />
-      <PackageReference Include="Utf8Json" Version="1.3.7" />
+        <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.1.303" />
     </ItemGroup>
 
 </Project>

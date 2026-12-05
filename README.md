@@ -10,7 +10,7 @@ Extensions for [Arch](https://github.com/genaray/Arch), the high-performance C# 
 - 🏎️ **_FAST_** > Generated queries without delegates, allocation-free systems and groups, and a persistence that copies memory instead of boxing every component!
 - ☕️ **_SIMPLE_** > Works easily, reliably and understandably. Every tool can be used on its own!
 - 💪 _**MAINTAINED**_ > It's actively being worked on, maintained, and supported!
-- 🚢 _**SUPPORT**_ > Built for Arch 3.0.0. Supports .NetStandard 2.1 and .Net 6 or newer and therefore you may use it with Unity or Godot!
+- 🚢 _**SUPPORT**_ > Built for Arch 3.2.0. Supports .NetStandard 2.1 and .Net 6 or newer and therefore you may use it with Unity or Godot!
 
 Download the packages and get started today!
 ```console

@@ -21,7 +21,6 @@ internal sealed record StructuralCall(string Name, LocationInfo? Location);
 /// </remarks>
 internal static class StructuralChangeDetector
 {
-    private const string StructuralChangeAttribute = "StructuralChangeAttribute";
     private const string EntityExtensionsType = "EntityExtensions";
 
     /// <summary>
@@ -91,7 +90,7 @@ internal static class StructuralChangeDetector
     /// </summary>
     private static bool IsStructuralChange(IMethodSymbol method)
     {
-        if (method.GetAttributes().Any(attribute => attribute.AttributeClass is { Name: StructuralChangeAttribute } type && type.IsInNamespace("Arch", "Core")))
+        if (method.IsMarkedAsStructuralChange())
         {
             return true;
         }
@@ -108,6 +107,7 @@ internal static class SymbolExtensions
     private const string EntityName = "Entity";
     private const string CommandBufferName = "CommandBuffer";
     private const string BaseSystemName = "BaseSystem";
+    private const string StructuralChangeAttributeName = "StructuralChangeAttribute";
 
     /// <summary>
     ///     The amount of type parameters of <c>BaseSystem&lt;W, T&gt;</c>, which tells it apart from other types of the same name.
@@ -145,6 +145,17 @@ internal static class SymbolExtensions
         }
 
         return current is null || current.IsGlobalNamespace;
+    }
+
+    /// <summary>
+    ///     Checks if a method is marked with <c>Arch.Core.StructuralChangeAttribute</c>.
+    ///     Arch puts it on the methods of the world that add or remove entities and components, on a query method it says that the method does so while it is iterated.
+    /// </summary>
+    /// <param name="method">The method.</param>
+    /// <returns>True if the method has the attribute.</returns>
+    public static bool IsMarkedAsStructuralChange(this IMethodSymbol method)
+    {
+        return method.GetAttributes().Any(attribute => attribute.AttributeClass is { Name: StructuralChangeAttributeName } type && type.IsInNamespace("Arch", "Core"));
     }
 
     /// <summary>

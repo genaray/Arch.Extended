@@ -117,6 +117,7 @@ internal sealed record SystemInfo(
 /// <param name="MethodName">The name of the method.</param>
 /// <param name="IsStatic">If the method is static.</param>
 /// <param name="IsParallel">If the query runs on several threads.</param>
+/// <param name="IsStructural">If the query method may add, remove and destroy entities while it iterates, which makes the generated code iterate with a <c>StructuralPass</c>.</param>
 /// <param name="Phase">The phase in which a generated system runs the query.</param>
 /// <param name="Order">The order inside of the phase.</param>
 /// <param name="AutoRun">If a generated system runs the query on its own.</param>
@@ -131,6 +132,7 @@ internal sealed record QueryModel(
     string MethodName,
     bool IsStatic,
     bool IsParallel,
+    bool IsStructural,
     QueryPhase Phase,
     int Order,
     bool AutoRun,
@@ -151,6 +153,12 @@ internal sealed record QueryModel(
     ///     The parameters which are components of the iterated entity.
     /// </summary>
     public IEnumerable<ParameterModel> ComponentParameters => Parameters.Where(parameter => parameter.Role == ParameterRole.Component);
+
+    /// <summary>
+    ///     The components the method writes to, which are the ones passed by <c>ref</c>.
+    ///     A structural query carries their last values over to the new row of an entity the method moved, the others can not have changed.
+    /// </summary>
+    public IEnumerable<ParameterModel> CarriedComponentParameters => ComponentParameters.Where(parameter => parameter.RefKind == RefKind.Ref);
 
     /// <summary>
     ///     The parameter which receives the command buffer of the system, if there is one.
