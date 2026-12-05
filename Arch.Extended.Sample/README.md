@@ -3,13 +3,12 @@
 The particle world of the Arch sample, built with what Arch.Extended adds on top of Arch. A few hundred thousand particles, each one an entity, simulated by systems and drawn with MonoGame.
 
 ```
-dotnet run -c Release -p:ArchSource=local                        # the interactive showcase
-dotnet run -c Release -p:ArchSource=local -- --benchmark         # the simulation without a window, prints timings
-dotnet run -c Release -p:ArchSource=local -- --benchmark 500000  # the same with another amount of particles
+dotnet run -c Release                        # the interactive showcase
+dotnet run -c Release -- --benchmark         # the simulation without a window, prints timings
+dotnet run -c Release -- --benchmark 500000  # the same with another amount of particles
 ```
 
-`-p:ArchSource=local` builds everything against the checkout of Arch next to this repository, because the sample uses the structural queries of Arch, which are not released yet.
-The inspector needs the ASP.NET Core runtime of .NET 8.
+The sample uses the structural queries of Arch, which are part of Arch 3.2.0. The inspector needs the ASP.NET Core runtime of .NET 8.
 
 ## Controls
 

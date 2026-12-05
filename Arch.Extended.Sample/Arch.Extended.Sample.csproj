@@ -22,14 +22,6 @@
         <ProjectReference Include="..\Arch.Extended.Inspector.Web\Arch.Extended.Inspector.Web.csproj" />
     </ItemGroup>
 
-    <!--
-        The sample uses the structural queries of Arch, which the released Arch package does not have yet, so it and all projects it uses have to be built against the local checkout of Arch:
-        dotnet run -c Release -p:ArchSource=local, see build/ArchReference.props. The property has to be passed on the command line, it can not be set in a project, because every project that is referenced needs it as well.
-    -->
-    <Target Name="RequireLocalArch" BeforeTargets="CoreCompile" Condition="'$(ArchSource)' != 'local'">
-        <Error Text="This sample needs the structural queries of Arch, which are not released yet. Run it with: dotnet run -c Release -p:ArchSource=local" />
-    </Target>
-
     <ItemGroup>
         <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.1.303" />
     </ItemGroup>

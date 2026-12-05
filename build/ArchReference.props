@@ -10,7 +10,7 @@
             dotnet test -p:ArchSource=local -p:ArchLocalPath=/path/to/Arch/src/Arch/Arch.csproj
     -->
     <PropertyGroup>
-        <ArchVersion Condition="'$(ArchVersion)' == ''">3.0.0</ArchVersion>
+        <ArchVersion Condition="'$(ArchVersion)' == ''">3.2.0</ArchVersion>
         <ArchLocalPath Condition="'$(ArchLocalPath)' == ''">$(MSBuildThisFileDirectory)..\..\Arch\src\Arch\Arch.csproj</ArchLocalPath>
     </PropertyGroup>
 

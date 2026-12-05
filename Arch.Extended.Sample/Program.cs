@@ -11,9 +11,9 @@ using Arch.Extended.Sample.Simulation;
 //   Arch.Persistence             saving the whole world to a file and loading it back (F5 / F9)
 //   Arch.Extended.Inspector      a dashboard in the browser that shows the world, the systems and their timings while the sample runs
 //
-//   dotnet run -c Release -p:ArchSource=local                       the interactive showcase, the controls are shown on the screen
-//   dotnet run -c Release -p:ArchSource=local -- --benchmark        the simulation without a window, prints how long its systems take
-//   dotnet run -c Release -p:ArchSource=local -- --benchmark 500000 the same with another amount of particles
+//   dotnet run -c Release                       the interactive showcase, the controls are shown on the screen
+//   dotnet run -c Release -- --benchmark        the simulation without a window, prints how long its systems take
+//   dotnet run -c Release -- --benchmark 500000 the same with another amount of particles
 
 if (args.Contains("--benchmark"))
 {

@@ -376,22 +376,9 @@ internal class DiagnosticsTest
         Assert.That(result.GeneratedSources["Plain.g.cs"], Does.Contain("KillQuery(global::Arch.Core.World world, global::Arch.Buffer.CommandBuffer buffer)"));
     }
 
-    /// <summary>
-    ///     The structural queries generate code for the structural pass of Arch, which the released Arch package does not have yet.
-    ///     Tests that compile it are skipped when Arch comes from the package, run them with <c>-p:ArchSource=local</c>.
-    /// </summary>
-    private static void IgnoreWithoutStructuralPass()
-    {
-        if (typeof(World).Assembly.GetType("Arch.Core.StructuralPass") is null)
-        {
-            Assert.Ignore("The referenced Arch has no StructuralPass, use -p:ArchSource=local.");
-        }
-    }
-
     [Test]
     public void StructuralQuery_DoesNotWarn_AndMakesTheSystemExclusive()
     {
-        IgnoreWithoutStructuralPass();
         var result = Run("""
             public partial class Killer : BaseSystem<World, float>
             {
@@ -414,7 +401,6 @@ internal class DiagnosticsTest
     [Test]
     public void StructuralQuery_CarriesOnlyTheComponentsItWritesTo()
     {
-        IgnoreWithoutStructuralPass();
         var result = Run("""
             public partial class Mixed : BaseSystem<World, float>
             {
@@ -438,7 +424,6 @@ internal class DiagnosticsTest
     [Test]
     public void StructuralQuery_WithMoreWrittenComponentsThanGenericRowsExist_PassesTheirTypes()
     {
-        IgnoreWithoutStructuralPass();
         var components = string.Join("\n", Enumerable.Range(0, 11).Select(index => $"public struct C{index} {{ public int Value; }}"));
         var parameters = string.Join(", ", Enumerable.Range(0, 11).Select(index => $"ref C{index} c{index}"));
         var result = Run($$"""
@@ -461,7 +446,6 @@ internal class DiagnosticsTest
     [Test]
     public void StructuralQuery_WithDataAndBuffer_PassesThemToTheChunkMethod()
     {
-        IgnoreWithoutStructuralPass();
         var result = Run("""
             public partial class Buffered : BaseSystem<World, float>
             {
