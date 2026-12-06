@@ -1,4 +1,10 @@
 <Project>
+  <!-- Scope the release version to the selected project, so pack keeps each dependency's own version. -->
+  <PropertyGroup Condition="'$(ReleasePackage)' == '$(MSBuildProjectName)' and '$(ReleaseVersion)' != ''">
+    <Version>$(ReleaseVersion)</Version>
+    <PackageVersion>$(ReleaseVersion)</PackageVersion>
+  </PropertyGroup>
+
   <Target Name="Unity"
           DependsOnTargets="Publish"
           Condition="'$(UnityPublish.Contains(true))'">

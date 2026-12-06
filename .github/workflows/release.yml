@@ -18,6 +18,9 @@ on:
           - Arch.Relationships
           - Arch.Persistence
           - Arch.AOT.SourceGenerator
+          - Arch.Extended.Inspector
+          - Arch.Extended.Inspector.Systems
+          - Arch.Extended.Inspector.Web
       version:
         description: 'Version (e.g. 1.2.3, or 1.2.3-beta.1 for a pre-release)'
         required: true
@@ -82,7 +85,10 @@ jobs:
 
     # Copy readme to project (otherwise it is not found by pack)
     - name: Copy README.md into project folder
-      run: cp README.md $PACKAGE/README.md
+      run: |
+        if [ ! -f "$PACKAGE/README.md" ]; then
+          cp README.md "$PACKAGE/README.md"
+        fi
 
     # Patch csproj temporary to include the package readme
     - name: Patch .csproj for README.md
@@ -106,7 +112,8 @@ jobs:
 
         dotnet pack $PACKAGE/$PACKAGE.csproj --no-restore --configuration Release \
           --include-symbols \
-          -p:Version=$VERSION \
+          "-p:ReleasePackage=$PACKAGE" \
+          "-p:ReleaseVersion=$VERSION" \
           "-p:PackageReleaseNotes=$notes" \
           -p:PackageReadmeFile=README.md \
           -o ./nupkg
