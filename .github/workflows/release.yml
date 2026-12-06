@@ -162,21 +162,12 @@ jobs:
           --source https://api.nuget.org/v3/index.json \
           --skip-duplicate
 
-    # Authenticate the feed as well as the push. Existing packages must grant this repository Actions write access.
+    # Upload to github pkgs
     - name: Push to GitHub Packages
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
-        dotnet nuget add source "https://nuget.pkg.github.com/${GITHUB_REPOSITORY_OWNER}/index.json" \
-          --name github \
-          --username "$GITHUB_ACTOR" \
-          --password "$GITHUB_TOKEN" \
-          --store-password-in-clear-text
-
         dotnet nuget push "./nupkg/*.nupkg" \
-          --api-key "$GITHUB_TOKEN" \
-          --source github \
-          --no-symbols \
+          --api-key ${{ secrets.GITHUB_TOKEN }} \
+          --source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" \
           --skip-duplicate
 
     # Creating a github release. The tag has the name of the package, since the packages have their own versions.
