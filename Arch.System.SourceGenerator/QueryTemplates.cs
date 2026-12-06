@@ -22,6 +22,12 @@ namespace Arch.System.SourceGenerator;
 ///         runs on other threads and has no access to the instance. The query method is static and hands the job to the world.
 ///     </para>
 ///     <para>
+///         A structural query, a query method marked with <c>[StructuralChange]</c>, may add, remove and destroy entities while it iterates, and has the same cache.
+///         Its method begins a <c>StructuralPass</c> instead of iterating the query directly, and walks the rows of each <c>StructuralChunk</c> in a method of its own:
+///         the pass is disposed by a try-finally block, and the loop is only compiled well if it is not part of the method that owns it.
+///         The rows are walked by the <c>Rows</c> overload of the components the method writes to, so their last values reach an entity the method moved to another archetype.
+///     </para>
+///     <para>
 ///         The commands of a <c>CommandBuffer</c> parameter are played back after the iteration, because the world must not change while it is iterated.
 ///         <c>FlushCommands</c> skips that while a <c>ParallelGroup</c> runs systems at the same time, the group plays the commands back when nothing else runs.
 ///     </para>
@@ -34,16 +40,36 @@ internal static class QueryTemplates
     public const string AggressiveInlining = "[global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]";
 
     /// <summary>
-    ///     Writes the members of one query: its description, then its job and method if it is parallel and its cache and method otherwise.
+    ///     The attribute in front of the method that walks the rows of one chunk of a structural query.
+    ///     It is kept out of the method that owns the structural pass on purpose, see the remarks.
+    /// </summary>
+    private const string NoInlining = "[global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]";
+
+    /// <summary>
+    ///     The most components <c>StructuralChunk.Rows&lt;T0, ...&gt;</c> exists for, a structural query that writes more components passes their types to <c>Rows</c> instead.
+    /// </summary>
+    private const int MaxGenericRowComponents = 10;
+
+    /// <summary>
+    ///     Writes the members of one query: its description, then its job and method if it is parallel,
+    ///     its cache, method and chunk method if it is structural, and its cache and method otherwise.
     /// </summary>
     /// <param name="query">The query.</param>
     /// <param name="uniqueName">A name which is unique among all queries of the type, also if methods are overloaded.</param>
     /// <returns>The members, separated by blank lines.</returns>
     public static string Query(QueryModel query, string uniqueName)
     {
-        return query.IsParallel
-            ? Paragraphs(Description(query, uniqueName), Job(query, uniqueName), ParallelMethod(query, uniqueName))
-            : Paragraphs(Description(query, uniqueName), Cache(query, uniqueName), SequentialMethod(query, uniqueName));
+        if (query.IsParallel)
+        {
+            return Paragraphs(Description(query, uniqueName), Job(query, uniqueName), ParallelMethod(query, uniqueName));
+        }
+
+        if (query.IsStructural)
+        {
+            return Paragraphs(Description(query, uniqueName), Cache(query, uniqueName), CarriedTypes(query, uniqueName), StructuralMethod(query, uniqueName), StructuralChunkMethod(query, uniqueName));
+        }
+
+        return Paragraphs(Description(query, uniqueName), Cache(query, uniqueName), SequentialMethod(query, uniqueName));
     }
 
     /// <summary>
@@ -101,12 +127,122 @@ internal static class QueryTemplates
                 {{bufferLocal}}
                 foreach (ref var __chunk in {{CacheField(uniqueName)}}.Get(world, in {{DescriptionField(uniqueName)}}))
                 {
-                    {{ChunkBody(query).Indent(8)}}
+                    {{ChunkBody(query, "__chunk", "__chunk").Indent(8)}}
                 }
                 {{flush}}
             }
             """;
     }
+
+    /// <summary>
+    ///     The static field with the types of the components a structural query writes to, for a query that writes more of them than <c>Rows&lt;T0, ...&gt;</c> exists for.
+    ///     Nothing for the others, which name their components in the generic arguments.
+    /// </summary>
+    private static string CarriedTypes(QueryModel query, string uniqueName)
+    {
+        if (query.CarriedComponentParameters.Count() <= MaxGenericRowComponents)
+        {
+            return string.Empty;
+        }
+
+        var types = string.Join(", ", query.CarriedComponentParameters.Select(parameter => $"global::Arch.Core.Component<{parameter.ClrType}>.ComponentType"));
+        return $$"""
+            private static readonly global::Arch.Core.ComponentType[] {{CarriedTypesField(uniqueName)}} = { {{types}} };
+            """;
+    }
+
+    /// <summary>
+    ///     The method that iterates a structural query on the calling thread, inside of a <c>StructuralPass</c> which closes up the archetypes when it ends.
+    ///     The pass is a block of its own, so the commands of the buffer are applied after it, not while rows are still marked as removed.
+    /// </summary>
+    private static string StructuralMethod(QueryModel query, string uniqueName)
+    {
+        var hasBuffer = query.BufferParameter is not null;
+        var bufferLocal = hasBuffer ? "var __buffer = this.CommandBuffer;" : "";
+        var flush = hasBuffer ? "this.FlushCommands();" : "";
+
+        return $$"""
+            {{AggressiveInlining}}
+            public {{Static(query)}}void {{query.MethodName}}Query({{MethodParameters(query)}})
+            {
+                {{bufferLocal}}
+                using (var __pass = world.BeginStructuralPass({{CacheField(uniqueName)}}.Get(world, in {{DescriptionField(uniqueName)}})))
+                {
+                    foreach (var __chunk in __pass.Chunks)
+                    {
+                        {{StructuralChunkMethodName(uniqueName)}}({{ChunkMethodArguments(query)}});
+                    }
+                }
+                {{flush}}
+            }
+            """;
+    }
+
+    /// <summary>
+    ///     The method that calls the query method for the rows of one chunk of a structural query. It takes what the query method needs besides the components,
+    ///     which are the data parameters and the buffer. It must not be inlined into the method of the pass, see the remarks.
+    /// </summary>
+    private static string StructuralChunkMethod(QueryModel query, string uniqueName)
+    {
+        return $$"""
+            {{NoInlining}}
+            private {{Static(query)}}void {{StructuralChunkMethodName(uniqueName)}}({{ChunkMethodParameters(query)}})
+            {
+                {{ChunkBody(query, "__chunk.Chunk", Rows(query, uniqueName)).Indent(4)}}
+            }
+            """;
+    }
+
+    /// <summary>
+    ///     The expression that yields the rows of a structural chunk, which skips rows removed during the pass and carries the written components over.
+    ///     Components are named in generic arguments as far as <c>Rows</c> has an overload for them, and are passed as types beyond that.
+    /// </summary>
+    private static string Rows(QueryModel query, string uniqueName)
+    {
+        var carried = query.CarriedComponentParameters.ToList();
+        if (carried.Count == 0)
+        {
+            return "__chunk.Rows()";
+        }
+
+        return carried.Count <= MaxGenericRowComponents
+            ? $"__chunk.Rows<{string.Join(", ", carried.Select(parameter => parameter.ClrType))}>()"
+            : $"__chunk.Rows({CarriedTypesField(uniqueName)})";
+    }
+
+    /// <summary>
+    ///     The parameters of the chunk method of a structural query: the chunk, the data parameters and the buffer of the query method, which the method of the pass created.
+    /// </summary>
+    private static string ChunkMethodParameters(QueryModel query)
+    {
+        var parameters = new List<string> { "global::Arch.Core.StructuralChunk __chunk" };
+        parameters.AddRange(query.DataParameters.Select(parameter => parameter.Declaration));
+        if (query.BufferParameter is { } buffer)
+        {
+            parameters.Add($"{buffer.DisplayType} __buffer");
+        }
+
+        return string.Join(", ", parameters);
+    }
+
+    /// <summary>
+    ///     The arguments the method of the pass hands to the chunk method, in the order of <see cref="ChunkMethodParameters"/>.
+    /// </summary>
+    private static string ChunkMethodArguments(QueryModel query)
+    {
+        var arguments = new List<string> { "__chunk" };
+        arguments.AddRange(query.DataParameters.Select(parameter => parameter.Modifier + parameter.Name));
+        if (query.BufferParameter is not null)
+        {
+            arguments.Add("__buffer");
+        }
+
+        return string.Join(", ", arguments);
+    }
+
+    private static string StructuralChunkMethodName(string uniqueName) => $"{uniqueName}StructuralChunk";
+
+    private static string CarriedTypesField(string uniqueName) => $"{uniqueName}_CarriedTypes";
 
     /// <summary>
     ///     The struct that carries the data parameters of a parallel query into the job and runs the chunk body for each chunk it is given.
@@ -120,7 +256,7 @@ internal static class QueryTemplates
 
                 public void Execute(ref global::Arch.Core.Chunk __chunk)
                 {
-                    {{ChunkBody(query).Indent(8)}}
+                    {{ChunkBody(query, "__chunk", "__chunk").Indent(8)}}
                 }
             }
             """;
@@ -142,15 +278,18 @@ internal static class QueryTemplates
     }
 
     /// <summary>
-    ///     The code that goes through all entities of one chunk, shared by the sequential and the parallel query.
+    ///     The code that goes through all entities of one chunk, shared by the sequential, the parallel and the structural query.
     ///     The first element of the entity array and of each component array is resolved once per chunk,
     ///     the entity and the components are then reached by index and named like the parameters of the query method.
     /// </summary>
-    private static string ChunkBody(QueryModel query)
+    /// <param name="query">The query.</param>
+    /// <param name="chunk">The expression of the <c>Chunk</c> that holds the arrays, the one of a structural query is wrapped in a <c>StructuralChunk</c>.</param>
+    /// <param name="rows">The expression that yields the indices of the rows to visit.</param>
+    private static string ChunkBody(QueryModel query, string chunk, string rows)
     {
         return $$"""
-            {{FirstElements(query)}}
-            foreach (var __index in __chunk)
+            {{FirstElements(query, chunk)}}
+            foreach (var __index in {{rows}})
             {
                 {{ElementsAtIndex(query).Indent(4)}}
                 {{query.MethodName}}({{Arguments(query)}});
@@ -202,18 +341,18 @@ internal static class QueryTemplates
     /// <summary>
     ///     The references to the first element of the entity array and of each component array of the chunk.
     /// </summary>
-    private static string FirstElements(QueryModel query)
+    private static string FirstElements(QueryModel query, string chunk)
     {
         var lines = new List<string>();
         if (query.EntityParameter is not null)
         {
-            lines.Add("ref var __entities = ref __chunk.Entity(0);");
+            lines.Add($"ref var __entities = ref {chunk}.Entity(0);");
         }
 
         var index = 0;
         foreach (var component in query.ComponentParameters)
         {
-            lines.Add($"ref var __first{index++} = ref __chunk.GetFirst<{component.ClrType}>();");
+            lines.Add($"ref var __first{index++} = ref {chunk}.GetFirst<{component.ClrType}>();");
         }
 
         return string.Join("\n", lines);
@@ -221,13 +360,19 @@ internal static class QueryTemplates
 
     /// <summary>
     ///     The references to the entity and the components at the current index.
+    ///     A structural query gets a copy of the entity: the method may move or destroy it, which marks its row in the entity array of the chunk as removed,
+    ///     and a reference to that row would then show the marker instead of the entity.
     /// </summary>
     private static string ElementsAtIndex(QueryModel query)
     {
         var lines = new List<string>();
         if (query.EntityParameter is { } entity)
         {
-            lines.Add($"ref readonly var {entity.Name} = ref global::System.Runtime.CompilerServices.Unsafe.Add(ref __entities, __index);");
+            var declaration = query.IsStructural ? "var" : "ref readonly var";
+            var value = query.IsStructural
+                ? "global::System.Runtime.CompilerServices.Unsafe.Add(ref __entities, __index)"
+                : "ref global::System.Runtime.CompilerServices.Unsafe.Add(ref __entities, __index)";
+            lines.Add($"{declaration} {entity.Name} = {value};");
         }
 
         var index = 0;

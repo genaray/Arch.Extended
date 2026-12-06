@@ -133,6 +133,19 @@ public abstract class RestoredArchCompatibilityTests
     }
 
     [Test]
+    public void EntitiesOfSeveralArchetypesFindTheirArchetypeAgain()
+    {
+        var world = World.Create();
+        var entities = new[] { world.Create(new Transform { X = 1 }), world.Create(new Transform(), new Velocity()), world.Create(new Marker()) };
+        var restored = Restore(world);
+
+        foreach (var entity in entities)
+        {
+            That(restored.GetArchetype(entity).Signature, Is.EqualTo(world.GetArchetype(entity).Signature), "EntityData.ArchetypeId is the Archetype.Id that DangerousWorldExtensions.SetArchetypes gives in the order of the list");
+        }
+    }
+
+    [Test]
     public void ARestoredArchetypeIsFoundAgainByItsSignature()
     {
         var world = World.Create();

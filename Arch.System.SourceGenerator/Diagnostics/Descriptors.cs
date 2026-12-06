@@ -50,6 +50,11 @@ internal static class Descriptors
     /// </summary>
     public const string StructuralChangeId = "ARCHSYS008";
 
+    /// <summary>
+    ///     A query is marked with the structural change attribute and runs in parallel, but a structural pass iterates on one thread. Error.
+    /// </summary>
+    public const string StructuralParallelId = "ARCHSYS009";
+
     private static readonly DiagnosticDescriptor NotPartial = new(
         NotPartialId,
         "Type of a query method must be partial",
@@ -98,6 +103,12 @@ internal static class Descriptors
         "The query method '{0}' calls '{1}', which changes the structure of the world while it is iterated. Record it in a CommandBuffer parameter instead. Until then the system runs alone in parallel groups",
         Category, DiagnosticSeverity.Warning, true);
 
+    private static readonly DiagnosticDescriptor StructuralParallel = new(
+        StructuralParallelId,
+        "Structural queries can not be parallel",
+        "The query method '{0}' is marked with StructuralChange and runs in parallel, but a structural pass changes the world while it iterates and therefore runs on one thread. Remove Parallel = true or the StructuralChange attribute",
+        Category, DiagnosticSeverity.Error, true);
+
     /// <summary>
     ///     Returns the <see cref="DiagnosticDescriptor"/> with the given id.
     /// </summary>
@@ -115,6 +126,7 @@ internal static class Descriptors
             NotRunAutomaticallyId => NotRunAutomatically,
             ReservedNameId => ReservedName,
             StructuralChangeId => StructuralChange,
+            StructuralParallelId => StructuralParallel,
             _ => throw new ArgumentOutOfRangeException(nameof(id), id, "Unknown diagnostic.")
         };
     }

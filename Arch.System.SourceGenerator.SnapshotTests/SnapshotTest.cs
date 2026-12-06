@@ -217,6 +217,12 @@ internal class SnapshotTest
     }
 
     [Test]
+    public void StructuralCompilation()
+    {
+        VerifyCompilation(nameof(StructuralCompilation), "StructuralSystem");
+    }
+
+    [Test]
     public void AccessCompilation()
     {
         VerifyCompilation(nameof(AccessCompilation), "AccessSystem", "DerivedAccessSystem", "WorldAccessSystem", "HandWrittenAccessSystem");
