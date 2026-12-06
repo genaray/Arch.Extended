@@ -88,7 +88,7 @@ systems.Update(0.016f);
 - 💑 **_[Relationships](https://github.com/genaray/Arch.Extended/wiki/Relationships)_** > Adds simple relationships between entities to arch!
 - 💾 **_[Persistence](https://github.com/genaray/Arch.Extended/wiki/Persistence)_** > JSON and Binary (de)serialization to persist your Worlds! See [below](#-persistence).
 - ⌛ **_[AOT Source Generator](https://github.com/genaray/Arch.Extended/wiki/AOT-Source-Generator)_** > Helps with AOT compatibility and reduces boilerplate code!
-- 🔎 **_[Inspector](Arch.Extended.Inspector/README.md)_** > Analysis, profiling and a dashboard served from inside your game. Not published as packages yet, build it from this repository!
+- 🔎 **_[Inspector](Arch.Extended.Inspector/README.md)_** > Analysis, profiling and a dashboard served from inside your game. The Release workflow supports `Arch.Extended.Inspector`, `Arch.Extended.Inspector.Systems` and `Arch.Extended.Inspector.Web`.
 > Check the links and the [Wiki](https://github.com/genaray/Arch.Extended/wiki)!
 
 # 🔎 Inspector
@@ -330,5 +330,11 @@ dotnet test -p:ArchSource=local -p:ArchLocalPath=/path/to/Arch/src/Arch/Arch.csp
 Every push and pull request is built with warnings as errors and tested in Debug and Release, including the tests of the inspector and its dashboard.
 The packages have their own versions. A release is made by starting the `Release` workflow by hand: choose the package, enter its version and the release notes, and choose whether to publish.
 It builds and tests everything first, packs the package, and pushes it to NuGet and GitHub Packages. It creates the GitHub release `<package>-v<version>`, except for alpha and beta versions.
+
+For the inspector, release `Arch.Extended.Inspector` first, then `Arch.Extended.Inspector.Systems`, then `Arch.Extended.Inspector.Web`. Systems needs `Arch.System` 3.0.0 or newer. Keep the dependency versions in the project files aligned with the versions you publish; the selected release version does not override them.
+
+GitHub Packages uses the workflow's `GITHUB_TOKEN` with `packages: write`. For an existing package that returns **403 Forbidden**, open that package's **Package settings → Manage Actions access**, add `genaray/Arch.Extended`, and grant **Write**. Linking a repository and granting Actions access are separate settings. See [GitHub's package access documentation](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility#ensuring-workflow-access-to-your-package).
+
+If NuGet.org succeeded before GitHub Packages failed, retry the same version after fixing access. `--skip-duplicate` preserves the already published package.
 
 `Arch.Extended.Benchmarks` contains BenchmarkDotNet benchmarks for the dispatch of groups and the generated queries: `dotnet run -c Release --project Arch.Extended.Benchmarks`.
