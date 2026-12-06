@@ -1,6 +1,6 @@
 # Arch.Extended.Inspector
 
-Analysis and diagnostics for [Arch](https://github.com/genaray/Arch) 3.0.0 and the ZeroAllocJobScheduler 2.0.1.
+Analysis and diagnostics for [Arch](https://github.com/genaray/Arch) 3.2.0 and the ZeroAllocJobScheduler 2.0.1.
 Everything is pull-based and free while unused: nothing runs in your frame unless you ask for it.
 
 | Package | Needs | Gives you |
@@ -13,7 +13,7 @@ Everything is pull-based and free while unused: nothing runs in your frame unles
 
 The Release workflow can publish each of the three packages above to NuGet.org and GitHub Packages, including symbols for NuGet.org. The core and Systems packages target .NET 8 and .NET Standard 2.1; Web needs ASP.NET Core 8.
 
-Release the core first, then Systems, then Web. Systems depends on `Arch.System` 3.0.0 or newer. The versions in the project files define dependency versions, independently of the version entered for the selected release.
+For the 3.0.0 release, publish the core first, then Systems, then Web, each with version 3.0.0. Arch 3.2.0 or newer is required; Systems also depends on `Arch.System` 3.0.0 or newer. The versions in the project files define dependency versions, independently of the version entered for the selected release.
 
 ## Dashboard
 

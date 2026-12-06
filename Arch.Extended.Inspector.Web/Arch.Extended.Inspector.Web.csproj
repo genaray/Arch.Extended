@@ -9,7 +9,7 @@
         <GenerateDocumentationFile>true</GenerateDocumentationFile>
         <IsPackable>true</IsPackable>
         <PackageId>Arch.Extended.Inspector.Web</PackageId>
-        <Version>1.0.0</Version>
+        <Version>3.0.0</Version>
         <Authors>genaray</Authors>
         <Description>An embedded web dashboard for the Arch ECS inspector.</Description>
         <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
