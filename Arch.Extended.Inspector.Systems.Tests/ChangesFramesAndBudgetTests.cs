@@ -392,19 +392,23 @@ internal sealed class PerformanceBudgetTests
         Assert.DoesNotThrow(() => budget.AssertWithin(state));
     }
 
-    [Test]
-    public void NamesEverySystemThatIsOverItsLimit()
+    [TestCase(2)]
+    [TestCase(4)]
+    public void NamesEverySystemThatIsOverItsLimit(int durationMilliseconds)
     {
-        var state = Run(new DeclaredSystem(_world, TimeSpan.FromMilliseconds(2)), new AllocatingSystem(_world, 10_000));
+        var state = Run(new DeclaredSystem(_world, TimeSpan.FromMilliseconds(durationMilliseconds)), new AllocatingSystem(_world, 10_000));
         var budget = new PerformanceBudget()
             .MaxMean(nameof(DeclaredSystem), TimeSpan.FromMilliseconds(0.5))
             .MaxAllocatedPerUpdate(nameof(AllocatingSystem), 0);
 
         var violations = budget.Check(state);
+        // A requested sleep can take longer, so use the mean recorded by the profiler.
+        var timing = state.Systems.Timings.Single(timing => timing.Name == nameof(DeclaredSystem) && timing.Phase == SystemPhase.Update);
+        var expectedMean = timing.Mean.TotalMilliseconds.ToString("0.###", CultureInfo.InvariantCulture);
 
         Assert.That(violations.Select(violation => violation.System), Is.EqualTo(new[] { nameof(DeclaredSystem), nameof(AllocatingSystem) }));
         Assert.That(violations[0].Metric, Is.EqualTo("mean time"));
-        Assert.That(violations[0].Message, Does.Contain("DeclaredSystem: mean time is 2").And.Contain("the budget is 0.5 ms"));
+        Assert.That(violations[0].Message, Is.EqualTo($"DeclaredSystem: mean time is {expectedMean} ms, the budget is 0.5 ms."));
         Assert.That(violations[1].Message, Does.Contain("allocation per update is 10,0").And.Contain("the budget is 0 B"));
     }
 
