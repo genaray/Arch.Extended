@@ -331,6 +331,6 @@ Every push and pull request is built with warnings as errors and tested in Debug
 The packages have their own versions. A release is made by starting the `Release` workflow by hand: choose the package, enter its version and the release notes, and choose whether to publish.
 It builds and tests everything first, packs the package, and pushes it to NuGet and GitHub Packages. It creates the GitHub release `<package>-v<version>`, except for alpha and beta versions.
 
-For the inspector, release `Arch.Extended.Inspector` first, then `Arch.Extended.Inspector.Systems`, then `Arch.Extended.Inspector.Web`. Systems needs `Arch.System` 3.0.0 or newer. Keep the dependency versions in the project files aligned with the versions you publish; the selected release version does not override them.
+For the Inspector 3.0.0 release, publish `Arch.Extended.Inspector` first, then `Arch.Extended.Inspector.Systems`, then `Arch.Extended.Inspector.Web`, each with version 3.0.0. The Inspector requires Arch 3.2.0 or newer; Systems also needs `Arch.System` 3.0.0 or newer. Keep the dependency versions in the project files aligned with the versions you publish; the selected release version does not override them.
 
 `Arch.Extended.Benchmarks` contains BenchmarkDotNet benchmarks for the dispatch of groups and the generated queries: `dotnet run -c Release --project Arch.Extended.Benchmarks`.

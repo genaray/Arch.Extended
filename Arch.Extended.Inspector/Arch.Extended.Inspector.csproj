@@ -11,7 +11,7 @@
         <GenerateDocumentationFile>true</GenerateDocumentationFile>
         <IsPackable>true</IsPackable>
         <PackageId>Arch.Extended.Inspector</PackageId>
-        <Version>1.0.0</Version>
+        <Version>3.0.0</Version>
         <Authors>genaray</Authors>
         <Description>World analysis, memory diagnostics, tracing and metrics for Arch ECS.</Description>
         <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
