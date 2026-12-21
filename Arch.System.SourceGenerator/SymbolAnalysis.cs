@@ -71,6 +71,12 @@ internal static class StructuralChangeDetector
 
         foreach (var reference in method.OriginalDefinition.DeclaringSyntaxReferences)
         {
+            // An IDE may expose source declarations from referenced projects.
+            if (!compilation.ContainsSyntaxTree(reference.SyntaxTree))
+            {
+                continue;
+            }
+
             var syntax = reference.GetSyntax(cancellationToken);
             var model = compilation.GetSemanticModel(syntax.SyntaxTree);
             foreach (var invocation in syntax.DescendantNodes().OfType<InvocationExpressionSyntax>())
