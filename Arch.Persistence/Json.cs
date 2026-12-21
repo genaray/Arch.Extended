@@ -163,6 +163,7 @@ internal static class JsonFormat
         ExpectProperty(ref reader, "components");
         var components = componentTypes.Resolve(ReadComponentTable(ref reader));
         var restorer = new WorldRestorer(baseChunkSize, baseChunkEntityCount, components, dataLength);
+        using var scope = RestoringWorld.Enter(restorer.World);
 
         try
         {
@@ -286,6 +287,7 @@ internal static class JsonFormat
     /// <exception cref="PersistenceException">If the data can not be read.</exception>
     public static Entity ReadEntity(ref JsonReader reader, World world, ComponentTypes componentTypes, IJsonFormatterResolver resolver)
     {
+        using var scope = RestoringWorld.Enter(world);
         ReadHeader(ref reader, EntityFormat);
 
         ExpectProperty(ref reader, "components");
