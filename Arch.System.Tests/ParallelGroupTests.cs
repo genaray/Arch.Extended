@@ -666,6 +666,60 @@ internal sealed class ParallelGroupTests
         Assert.That(_log, Has.None.StartsWith("playing back"));
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Chain_PlaysBackUnflushedCommandsAfterEveryUpdate(bool addConflictingSystem)
+    {
+        using var world = World.Create();
+        using var group = new ParallelGroup<float>("Group", new SpawnSystem(world));
+        if (addConflictingSystem)
+        {
+            group.Add(Create("Writer").Writes<ComponentA>());
+        }
+
+        for (var tick = 1; tick <= 3; tick++)
+        {
+            group.Update(1f);
+
+            Assert.That(world.CountEntities(new QueryDescription().WithAll<ComponentA>()), Is.EqualTo(tick));
+        }
+    }
+
+    [Test]
+    public void Chain_PlaysBackUnflushedCommandsBeforeAnExclusiveSystem()
+    {
+        using var world = World.Create();
+        var barrier = Create("Barrier").Exclusive();
+        barrier.OnUpdate = _ => Assert.That(world.CountEntities(new QueryDescription()), Is.EqualTo(1));
+        using var group = new ParallelGroup<float>("Group", new SpawnSystem(world), barrier);
+
+        group.Update(1f);
+    }
+
+    [Test]
+    public void Chain_PlaysBackPendingCommandsWhenALaterSystemThrows()
+    {
+        using var world = World.Create();
+        var failing = Create("Failing").Writes<ComponentA>();
+        failing.OnUpdate = _ => throw new InvalidOperationException("boom");
+        using var group = new ParallelGroup<float>("Group", new SpawnSystem(world), failing);
+
+        Assert.Throws<InvalidOperationException>(() => group.Update(1f));
+
+        Assert.That(world.CountEntities(new QueryDescription()), Is.EqualTo(1));
+    }
+
+    private sealed class SpawnSystem(World world) : BaseSystem<World, float>(world)
+    {
+        public override void DescribeAccess(ComponentAccess access) => access.Write<ComponentA>();
+
+        public override void Update(in float t)
+        {
+            var entity = CommandBuffer.Create(Array.Empty<ComponentType>());
+            CommandBuffer.Add(entity, new ComponentA());
+        }
+    }
+
     [Test]
     public void CommandsRecordedBeforeAnException_AreAppliedAnyway()
     {

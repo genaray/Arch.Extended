@@ -164,6 +164,11 @@ public interface ICommandRecordingSystem
     bool DefersCommandPlayback { get; set; }
 
     /// <summary>
+    ///     Whether commands remain after a sequential update. Assume custom recorders need playback.
+    /// </summary>
+    internal bool HasPendingCommands => true;
+
+    /// <summary>
     ///     Applies all commands the system recorded and clears them. Has to be called from the main thread, while no other system runs.
     /// </summary>
     void PlaybackCommands();
@@ -376,6 +381,8 @@ public abstract class BaseSystem<W, T> : ISystem<T>, IToggleableSystem, IParalle
 
     /// <inheritdoc />
     public bool DefersCommandPlayback { get; set; }
+
+    bool ICommandRecordingSystem.HasPendingCommands => _commandBuffer is { Size: > 0 };
 
     /// <inheritdoc />
     public void PlaybackCommands()

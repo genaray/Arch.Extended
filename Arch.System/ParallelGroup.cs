@@ -54,7 +54,8 @@ namespace Arch.System;
 ///     </para>
 ///     <para>
 ///         <b>Running.</b> If every system waits for the one before it, as it does when all of them conflict, the group runs them one after another on the calling thread like a plain <see cref="Group{T}"/>,
-///         without an executor and without deferring commands. Otherwise it hands <see cref="IParallelExecutor.Run"/> the amount of systems and for each system the ones it waits for.
+///         without an executor. Queries still flush their own commands immediately. The group applies any remaining commands before each exclusive system and at the end of the phase.
+///         Otherwise it hands <see cref="IParallelExecutor.Run"/> the amount of systems and for each system the ones it waits for.
 ///         The executor decides on which threads, but has to call every index exactly once, after the ones it waits for, and to return after all calls finished, see <see cref="IParallelExecutor"/>.
 ///         A disabled system does nothing and counts as done as soon as the systems it waits for are, a disabled system that runs alone therefore still separates the systems before it from the ones after it.
 ///     </para>
@@ -63,8 +64,8 @@ namespace Arch.System;
 ///         The <see cref="JobSchedulerExecutor"/> does not, the <see cref="ParallelForExecutor"/> does.
 ///     </para>
 ///     <para>
-///         An exception thrown by a system reaches the caller wrapped in an <see cref="AggregateException"/> if the systems ran on the executor, as it is when they run one after another.
-///         Systems that do not have to wait for the failed one still run, the ones that wait for it do as well. The commands recorded until then are played back anyway.
+///         A chain stops at the first exception and propagates it directly. The executor runs the remaining systems and reports failures in an <see cref="AggregateException"/>.
+///         In both cases the group plays back commands recorded before the failure.
 ///     </para>
 /// </remarks>
 /// <typeparam name="T">The type passed to the <see cref="ISystem{T}"/>.</typeparam>
@@ -134,13 +135,43 @@ public class ParallelGroup<T> : Group<T>
     protected override void Execute(SystemPhase phase, in T t)
     {
         var plan = GetPlan();
-        if (plan.IsChain)
-        {
-            ExecuteSequentially(phase, in t);
-            return;
-        }
+        _runningPlan = plan;
+        _runningPhase = phase;
+        _runningData = t;
+        _firstPending = 0;
 
-        RunGraph(plan, phase, in t);
+        var started = 0;
+        try
+        {
+            if (plan.IsChain)
+            {
+                // A chain stops at the first exception. Include the failing system in playback.
+                while (started < plan.Entries.Length)
+                {
+                    RunSystem(started++);
+                }
+            }
+            else
+            {
+                PrepareGraph(plan);
+                started = plan.Entries.Length;
+                _executor.Run(started, plan.WaitsFor, _runSystem);
+            }
+        }
+        finally
+        {
+            _runningPlan = Plan.Empty;
+            _runningData = default!;
+            if (!plan.IsChain)
+            {
+                for (var index = 0; index < plan.Entries.Length; index++)
+                {
+                    SetDeferredPlayback(plan, index, false);
+                }
+            }
+
+            PlaybackCommands(plan, started, phase);
+        }
     }
 
     /// <summary>
@@ -317,55 +348,31 @@ public class ParallelGroup<T> : Group<T>
 
     #endregion
 
-    #region 3. Run the graph
+    #region 3. Run the plan
 
     /// <summary>
-    ///     Runs a phase on the executor and plays back the commands afterwards, also if one of the systems threw.
+    ///     Prepares shared queries on the calling thread and defers command playback while systems run in parallel.
     /// </summary>
-    private void RunGraph(Plan plan, SystemPhase phase, in T t)
+    private static void PrepareGraph(Plan plan)
     {
-        // Queries are created lazily and share state, so they are resolved on this thread before the others start.
         for (var index = 0; index < plan.Entries.Length; index++)
         {
             plan.Entries[index].PrepareQueries();
             SetDeferredPlayback(plan, index, true);
         }
-
-        _runningPlan = plan;
-        _runningPhase = phase;
-        _runningData = t;
-        _firstPending = 0;
-        try
-        {
-            _executor.Run(plan.Entries.Length, plan.WaitsFor, _runSystem);
-        }
-        finally
-        {
-            _runningPlan = Plan.Empty;
-            _runningData = default!;
-            for (var index = 0; index < plan.Entries.Length; index++)
-            {
-                SetDeferredPlayback(plan, index, false);
-            }
-
-            PlaybackCommands(plan, plan.Entries.Length, phase);
-        }
     }
 
     /// <summary>
-    ///     The body handed to the executor, runs one system of the running plan.
-    ///     A system that runs alone is preceded by the playback of everything recorded before it, since nothing else runs now.
+    ///     Runs one system in either a chain or a graph. An exclusive system sees all earlier commands.
     /// </summary>
     private void RunSystem(int index)
     {
         var plan = _runningPlan;
-        if (!plan.Schedule[index].RunsAlone)
+        if (plan.Schedule[index].RunsAlone)
         {
-            Run(plan.Entries[index], _runningPhase, in _runningData);
-            return;
+            PlaybackCommands(plan, index, _runningPhase);
         }
 
-        PlaybackCommands(plan, index, _runningPhase);
         Run(plan.Entries[index], _runningPhase, in _runningData);
     }
 
@@ -384,7 +391,7 @@ public class ParallelGroup<T> : Group<T>
             var index = _firstPending++;
             if (!plan.Schedule[index].RunsAlone)
             {
-                PlaybackCommands(plan.Entries[index], phase);
+                PlaybackCommands(plan.Entries[index], phase, plan.IsChain);
             }
         }
     }
@@ -392,9 +399,10 @@ public class ParallelGroup<T> : Group<T>
     /// <summary>
     ///     Applies the commands of one system and tells the <see cref="Group{T}.Observer"/>, so it can say what the system did to the world.
     /// </summary>
-    private void PlaybackCommands(SystemEntry<T> entry, SystemPhase phase)
+    private void PlaybackCommands(SystemEntry<T> entry, SystemPhase phase, bool isChain)
     {
-        if (entry.CommandRecorder is null)
+        // Queries in a chain may already have flushed their own commands.
+        if (entry.CommandRecorder is null || (isChain && !entry.CommandRecorder.HasPendingCommands))
         {
             return;
         }
