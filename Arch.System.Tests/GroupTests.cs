@@ -132,6 +132,17 @@ internal sealed class GroupTests
     }
 
     [Test]
+    public void Dispose_CallsNestedGroupOverride()
+    {
+        var root = new Group<float>("Root");
+        root.Add(new ResourceGroup(Create("Shared"), Create("Child")));
+
+        root.Dispose();
+
+        Assert.That(_log, Is.EqualTo(new[] { "Child.Dispose", "Shared.Dispose" }));
+    }
+
+    [Test]
     public void Dispose_DisposesEverySystemEvenIfOneThrows()
     {
         var failing = Create("Failing");
@@ -243,6 +254,21 @@ internal sealed class GroupTests
         var group = new Group<float>("Group", Create("A"), Create("B"));
 
         Assert.That(group.ToString(), Is.EqualTo("Group = { Name = Group, Systems = { TestSystem,TestSystem } } "));
+    }
+
+    private sealed class ResourceGroup(IDisposable resource, ISystem<float> child) : Group<float>("Nested", child)
+    {
+        public override void Dispose()
+        {
+            try
+            {
+                base.Dispose();
+            }
+            finally
+            {
+                resource.Dispose();
+            }
+        }
     }
 
     private sealed class OtherSystem : BaseSystem<object, float>

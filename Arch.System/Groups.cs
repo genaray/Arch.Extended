@@ -175,8 +175,12 @@ public class Group<T> : ISystem<T>, IToggleableSystem, IEnumerable<ISystem<T>>
     ///     Disposes this <see cref="Group{T}"/> and all <see cref="ISystem{T}"/>'s within.
     ///     Every system is disposed, even if another one throws. The exceptions are thrown together afterwards.
     /// </summary>
+    /// <remarks>
+    ///     Overrides should call <c>base.Dispose()</c> and release shared resources in a <c>finally</c> block
+    ///     so they remain available to the systems during disposal, even if a system throws.
+    /// </remarks>
     /// <exception cref="AggregateException">If one or more systems threw while being disposed.</exception>
-    public void Dispose()
+    public virtual void Dispose()
     {
         List<Exception>? errors = null;
         foreach (var entry in _entries)
