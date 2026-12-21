@@ -54,7 +54,8 @@ namespace Arch.System;
 ///     </para>
 ///     <para>
 ///         <b>Running.</b> If every system waits for the one before it, as it does when all of them conflict, the group runs them one after another on the calling thread like a plain <see cref="Group{T}"/>,
-///         without an executor and without deferring commands. Otherwise it hands <see cref="IParallelExecutor.Run"/> the amount of systems and for each system the ones it waits for.
+///         without an executor. Queries still flush their own commands immediately. The group applies any remaining commands before each exclusive system and at the end of the phase.
+///         Otherwise it hands <see cref="IParallelExecutor.Run"/> the amount of systems and for each system the ones it waits for.
 ///         The executor decides on which threads, but has to call every index exactly once, after the ones it waits for, and to return after all calls finished, see <see cref="IParallelExecutor"/>.
 ///         A disabled system does nothing and counts as done as soon as the systems it waits for are, a disabled system that runs alone therefore still separates the systems before it from the ones after it.
 ///     </para>
@@ -136,7 +137,7 @@ public class ParallelGroup<T> : Group<T>
         var plan = GetPlan();
         if (plan.IsChain)
         {
-            ExecuteSequentially(phase, in t);
+            RunChain(plan, phase, in t);
             return;
         }
 
@@ -317,7 +318,27 @@ public class ParallelGroup<T> : Group<T>
 
     #endregion
 
-    #region 3. Run the graph
+    #region 3. Run the plan
+
+    /// <summary>
+    ///     Runs a chain on the calling thread. Only systems reached before a failure can have recorded commands.
+    /// </summary>
+    private void RunChain(Plan plan, SystemPhase phase, in T t)
+    {
+        _firstPending = 0;
+        var started = 0;
+        try
+        {
+            while (started < plan.Entries.Length)
+            {
+                RunPlannedSystem(plan, started++, phase, in t);
+            }
+        }
+        finally
+        {
+            PlaybackCommands(plan, started, phase);
+        }
+    }
 
     /// <summary>
     ///     Runs a phase on the executor and plays back the commands afterwards, also if one of the systems threw.
@@ -358,15 +379,17 @@ public class ParallelGroup<T> : Group<T>
     /// </summary>
     private void RunSystem(int index)
     {
-        var plan = _runningPlan;
-        if (!plan.Schedule[index].RunsAlone)
+        RunPlannedSystem(_runningPlan, index, _runningPhase, in _runningData);
+    }
+
+    private void RunPlannedSystem(Plan plan, int index, SystemPhase phase, in T t)
+    {
+        if (plan.Schedule[index].RunsAlone)
         {
-            Run(plan.Entries[index], _runningPhase, in _runningData);
-            return;
+            PlaybackCommands(plan, index, phase);
         }
 
-        PlaybackCommands(plan, index, _runningPhase);
-        Run(plan.Entries[index], _runningPhase, in _runningData);
+        Run(plan.Entries[index], phase, in t);
     }
 
     #endregion
@@ -384,7 +407,7 @@ public class ParallelGroup<T> : Group<T>
             var index = _firstPending++;
             if (!plan.Schedule[index].RunsAlone)
             {
-                PlaybackCommands(plan.Entries[index], phase);
+                PlaybackCommands(plan.Entries[index], phase, plan.IsChain);
             }
         }
     }
@@ -392,9 +415,10 @@ public class ParallelGroup<T> : Group<T>
     /// <summary>
     ///     Applies the commands of one system and tells the <see cref="Group{T}.Observer"/>, so it can say what the system did to the world.
     /// </summary>
-    private void PlaybackCommands(SystemEntry<T> entry, SystemPhase phase)
+    private void PlaybackCommands(SystemEntry<T> entry, SystemPhase phase, bool isChain)
     {
-        if (entry.CommandRecorder is null)
+        // Queries in a chain may already have flushed their own commands.
+        if (entry.CommandRecorder is null || (isChain && !entry.CommandRecorder.HasPendingCommands))
         {
             return;
         }
