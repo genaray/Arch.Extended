@@ -143,7 +143,7 @@ public class ArchBinarySerializer : IArchSerializer
         _types = new ComponentTypes(options);
         var messagePack = MessagePackSerializerOptions.Standard.WithResolver(
             MessagePack.Resolvers.CompositeResolver.Create(
-                customFormatters.ToList(),
+                customFormatters.Append(new EntityMessagePackFormatter()).ToList(),
                 new List<IFormatterResolver>
                 {
                     MessagePack.Resolvers.BuiltinResolver.Instance,
@@ -296,7 +296,10 @@ public class ArchJsonSerializer : IArchSerializer
     {
         _types = new ComponentTypes(options);
         _resolver = CompositeResolver.Create(
-            customFormatters,
+            customFormatters
+                .Append(new EntityJsonFormatter())
+                .Append(new Utf8Json.Formatters.NullableFormatter<Entity>())
+                .ToArray(),
             customResolvers.Concat(new[]
             {
                 EnumResolver.UnderlyingValue,

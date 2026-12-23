@@ -132,6 +132,7 @@ internal static class BinaryFormat
         var baseChunkEntityCount = input.ReadInt32();
         var components = componentTypes.Resolve(ReadComponentTable(input));
         var restorer = new WorldRestorer(baseChunkSize, baseChunkEntityCount, components, input.Length);
+        using var scope = RestoringWorld.Enter(restorer.World);
 
         try
         {
@@ -225,6 +226,7 @@ internal static class BinaryFormat
     /// <exception cref="PersistenceException">If the data can not be read.</exception>
     public static Entity ReadEntity(BinaryInput input, World world, ComponentTypes componentTypes, BinaryFormatters formatters)
     {
+        using var scope = RestoringWorld.Enter(world);
         ReadHeader(input, EntityKind);
 
         var types = componentTypes.Resolve(ReadComponentTable(input));
